@@ -18,4 +18,6 @@ Im Browser ohne Brille: WASD lenken, Q und E rollen, R und F Schub, Umschalt Boo
 - **Freiflug:** sechs Himmelskörper, eine Raumstation und ein Asteroidenfeld. Zerschossene Asteroiden geben manchmal Kristalle.
 - **Ringrennen:** 14 Ringe auf Zeit, der Rekord wird im Browser gespeichert.
 
+Beim Start fährt das Cockpit hoch und das Visier öffnet sich (Trigger überspringt). Der Knopf MUSIK schaltet die Musik aus und an. Wird das Bild zu langsam, senkt das Spiel die Details von selbst.
+
 Tempo, Drehraten und Weichheit der Steuerung stehen oben im Skript unter `CFG`.
