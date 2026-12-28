@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Spiegeltisch AR</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;font:16px/1.45 system-ui,sans-serif;color:#eef0f2;
+    background:linear-gradient(#59626b,#2b3036 60%,#1b1e22)}
+  canvas{position:fixed;inset:0;touch-action:none}
+  #ui{position:fixed;left:0;right:0;bottom:0;padding:20px 20px calc(20px + env(safe-area-inset-bottom));
+    display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;pointer-events:none;
+    background:linear-gradient(transparent,#14171acc 45%)}
+  h1{font-size:28px;margin:0;font-weight:650}
+  p{margin:0;max-width:34em;color:#cfd4d9}
+  .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;pointer-events:auto}
+  button{font:inherit;font-weight:600;min-height:48px;padding:10px 22px;border-radius:10px;border:1px solid #ffffff55;
+    background:#1f2429;color:#fff;cursor:pointer}
+  button.main{background:#f3efe4;color:#16191c;border-color:#f3efe4}
+  button:disabled{opacity:.5;cursor:default}
+  button:focus-visible{outline:3px solid #8ec5ff;outline-offset:2px}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="ui">
+  <h1>Spiegeltisch AR</h1>
+  <p id="msg">Wird geladen …</p>
+  <div class="row">
+    <button class="main" id="ar" disabled>AR starten</button>
+    <button id="blow">Vorschau: pusten</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* ───────────── Einstellungen (Meter / Grad / Sekunden) ───────────── */
+const CFG = {
+  tableW: 1.30, tableD: 0.75,      // Größe der Tischplatte
+  tableH: 0.75,                    // Starthöhe
+  minH: 0.30, maxH: 1.20,
+  crumbleRadius: 0.022,            // kleinere Stücke zerfallen beim Zerreißen ganz zu Mehl
+  minLine: 0.13,                   // Mindestlänge der Linie
+  ridge: 0.0028,                   // höher staut sich das Mehl vor der Klinge nicht, es quillt zur Seite
+  goal: 0.90,                      // ab hier darf gepustet werden
+  blowDistance: 0.24,              // Abstand Mund → Linie, ab dem gepustet wird
+  blowTilt: 12,                    // so schräg muss der Kopf seitlich geneigt sein
+  blowDwell: 0.15,                 // so lange muss beides zutreffen
+  blowSpeed: 0.30,                 // Tempo, mit dem die Linie verschwindet
+  holdToMove: 0.7                  // so lange drücken, um den Tisch zu versetzen
+};
+
+/* ───────────── Grundgerüst ───────────── */
+const $ = id => document.getElementById(id);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0, 0);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.02, 30);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.42;
+const sun = new THREE.DirectionalLight(0xfff4e2, 1.25);
+sun.position.set(1.2, 2.2, 0.6);
+scene.add(sun);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.minDistance = 0.25; orbit.maxDistance = 4; orbit.maxPolarAngle = 1.5;
+function previewCamera() {
+  const portrait = innerHeight > innerWidth;
+  camera.position.set(0.25, portrait ? 1.75 : 1.4, portrait ? 1.5 : 1.0);
+  orbit.target.set(0, CFG.tableH - 0.12, 0);
+}
+previewCamera();
+addEventListener('resize', () => {
+  if (renderer.xr.isPresenting) return;
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ───────────── Zufall & Rauschen ───────────── */
+let seed = 7;
+const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+const hash = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
+const mix = (a, b, t) => a + (b - a) * t;
+function noise(x, y, z) {
+  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
+  const s = t => t * t * (3 - 2 * t), u = s(x - X), v = s(y - Y), w = s(z - Z);
+  const h = (a, b, c) => hash(X + a, Y + b, Z + c);
+  return mix(mix(mix(h(0,0,0), h(1,0,0), u), mix(h(0,1,0), h(1,1,0), u), v),
+             mix(mix(h(0,0,1), h(1,0,1), u), mix(h(0,1,1), h(1,1,1), u), v), w) * 2 - 1;
+}
+
+/* ───────────── Tisch ───────────── */
+const table = new THREE.Group();          // steht auf dem Boden
+const top = new THREE.Group();            // y = 0 ist die Spiegelfläche
+const real = new THREE.Group();           // Dinge auf dem Spiegel
+const refl = new THREE.Group();           // gespiegelte Kopie darunter
+refl.scale.y = -1; refl.position.y = -0.002;
+top.add(real, refl); table.add(top); scene.add(table);
+
+const W = CFG.tableW, D = CFG.tableD, FR = 0.022;
+const steel = new THREE.MeshStandardMaterial({ color: 0xb9bcc0, metalness: 1, roughness: 0.22 });
+const DRAW = 10;                          // alles Normale wird nach dem Spiegel gezeichnet
+function box(w, h, d, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), steel);
+  m.position.set(x, y, z); m.renderOrder = DRAW; parent.add(m); return m;
+}
+box(W, 0.028, FR, 0, -0.012, D / 2 - FR / 2, top);
+box(W, 0.028, FR, 0, -0.012, -D / 2 + FR / 2, top);
+box(FR, 0.028, D - 2 * FR, W / 2 - FR / 2, -0.012, 0, top);
+box(FR, 0.028, D - 2 * FR, -W / 2 + FR / 2, -0.012, 0, top);
+box(W - 2 * FR, 0.004, D - 2 * FR, 0, -0.022, 0, top);
+const legs = [];
+for (const sx of [-1, 1]) for (const sz of [-1, 1])
+  legs.push(box(0.03, 1, 0.03, sx * (W / 2 - 0.015), 0, sz * (D / 2 - 0.015), table));
+const rails = [-1, 1].map(s => box(0.018, 0.018, D - 0.06, s * (W / 2 - 0.015), 0.09, 0, table));
+
+let height = CFG.tableH;
+function setHeight(h) {
+  height = THREE.MathUtils.clamp(h, CFG.minH, CFG.maxH);
+  top.position.y = height;
+  const len = height - 0.026;
+  for (const l of legs) { l.scale.y = len; l.position.y = len / 2; }
+}
+setHeight(height);
+
+/* Spiegel. Reihenfolge: Raumspiegelung (mit Stencil) → gespiegelte Gegenstände → Glas versiegelt die Tiefe.
+   Das Kamerabild der Brille ist für Webseiten nicht zugänglich, deshalb ein neutraler, gedachter Raum. */
+const mirrorGeo = new THREE.PlaneGeometry(W - 2 * FR, D - 2 * FR).rotateX(-Math.PI / 2);
+const mirrorMat = new THREE.ShaderMaterial({
+  uniforms: { inv: { value: new THREE.Matrix4() }, half_: { value: new THREE.Vector2(W / 2 - FR, D / 2 - FR) } },
+  vertexShader: `varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader: `
+    uniform mat4 inv; uniform vec2 half_; varying vec3 vP;
+    void main(){
+      vec3 eye=(inv*vec4(cameraPosition,1.)).xyz;
+      vec3 v=normalize(vP-eye); vec3 r=vec3(v.x,-v.y,v.z);
+      vec2 e=half_-abs(vP.xz); float edge=min(e.x,e.y);
+      float bevel=1.-smoothstep(.0125,.014,edge);
+      if(bevel>0.){ vec2 n=e.x<e.y?vec2(sign(vP.x),0.):vec2(0.,sign(vP.z)); r=normalize(r+vec3(n.x,0.,n.y)*.35*bevel); }
+      vec3 bmin=vec3(-2.6,-.8,-2.4), bmax=vec3(2.6,1.85,2.4);
+      vec3 rr=r+vec3(1e-5); vec3 t3=max((bmin-vP)/rr,(bmax-vP)/rr); float t=min(t3.x,min(t3.y,t3.z));
+      vec3 h=vP+rr*t; vec3 c;
+      float cx=smoothstep(0.,1.1,2.6-abs(h.x)), cy=smoothstep(0.,1.,1.85-h.y), cz=smoothstep(0.,1.1,2.4-abs(h.z));
+      if(t==t3.y){ c=vec3(.60,.60,.585)*mix(.72,1.,cx*cz); float l=length(h.xz-vec2(.5,-.7)); c+=vec3(.42,.39,.33)*(1.-smoothstep(.16,.24,l))+vec3(.2,.18,.14)*exp(-l*2.2); }
+      else if(t==t3.x){ c=vec3(.47,.475,.475)*mix(.72,1.,cy*cz);
+        if(h.x<0.){ vec2 q=abs(h.xy*0.+vec2(h.z+.2,h.y-.75))-vec2(.75,.6); float w=1.-smoothstep(-.02,.02,max(q.x,q.y)); float bar=smoothstep(.02,.03,abs(h.z+.2)); c=mix(c,vec3(.86,.93,1.)*mix(.55,1.,bar),w);} }
+      else c=vec3(.50,.49,.475)*mix(.72,1.,cy*cx);
+      c*=c*vec3(.98,1.02,1.03)*1.05;
+      c+=.10*bevel-.12*(1.-smoothstep(0.,.0012,abs(edge-.0135)));
+      gl_FragColor=vec4(c,1.);
+      #include <colorspace_fragment>
+    }`,
+  depthWrite: false,
+  stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp
+});
+const mirror = new THREE.Mesh(mirrorGeo, mirrorMat); mirror.renderOrder = 1; top.add(mirror);
+const seal = new THREE.Mesh(mirrorGeo, new THREE.MeshBasicMaterial({
+  color: 0xdfeee8, opacity: 0.05, depthFunc: THREE.AlwaysDepth,
+  stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc,
+  blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor
+}));
+seal.renderOrder = 3; top.add(seal);
+
+const inMirror = m => { const c = m.clone(); c.stencilWrite = true; c.stencilRef = 1; c.stencilFunc = THREE.EqualStencilFunc; if (c.color) c.color.multiplyScalar(0.86); return c; };
+/* Weicher Schatten auf dem echten Boden */
+function canvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+const shadow = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.5, D * 1.8).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+  transparent: true, depthWrite: false, map: canvasTex(128, 128, (g) => {
+    const r = g.createRadialGradient(64, 64, 8, 64, 64, 62);
+    r.addColorStop(0, 'rgba(0,0,0,.5)'); r.addColorStop(.55, 'rgba(0,0,0,.28)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  })
+}));
+shadow.position.y = 0.004; shadow.renderOrder = DRAW; table.add(shadow);
+
+/* ───────────── Gepresste Mehlklumpen ─────────────
+   Ein Klumpen ist ein von Bruchflächen begrenzter Körper. Zerreißen = eine neue Bruchfläche für beide Hälften. */
+const flour = new THREE.MeshStandardMaterial({ color: 0xf0ebdf, roughness: 1, metalness: 0, vertexColors: true });
+const flourHot = flour.clone(); flourHot.emissive.set(0x35506e); flourHot.emissiveIntensity = .55;
+const flourRefl = inMirror(flour);
+const pieces = [];
+const coarse = mergeVertices(new THREE.IcosahedronGeometry(1, 5).deleteAttribute('normal').deleteAttribute('uv'), 1e-5).attributes.position;
+function buildPiece(planes, off) {
+  // Mittelpunkt grob vorzentrieren, damit die Bruchfläche gleichmäßig aufgelöst ist
+  const pre = new THREE.Vector3(); 
+  for (let pass = 0; pass < 3; pass++) {
+    const s = new THREE.Vector3(); let w = 0;
+    for (let i = 0; i < coarse.count; i++) {
+      const x = coarse.getX(i), y = coarse.getY(i), z = coarse.getZ(i); let r = .3;
+      for (const [a, b, c, h] of planes) { const d = a * x + b * y + c * z; if (d > .02) r = Math.min(r, h / d); }
+      const r3 = r * r * r; w += r3; s.x += x * r * r3 * .75; s.y += y * r * r3 * .75; s.z += z * r * r3 * .75;
+    }
+    s.divideScalar(w); pre.add(s); planes = planes.map(([x, y, z, h]) => [x, y, z, h - (x * s.x + y * s.y + z * s.z)]);
+  }
+  off = off.clone().add(pre);
+  const r0 = planes.reduce((s, p) => s + p[3], 0) / planes.length, detail = Math.round(THREE.MathUtils.clamp(r0 * 300, 7, 26));
+  let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g, 1e-5);
+  const p = g.attributes.position, col = new Float32Array(p.count * 3), amp = Math.min(1, r0 / .04);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i); let r = .3, N = planes[0];
+    for (const q of planes) { const d = q[0] * x + q[1] * y + q[2] * z; if (d > .02 && q[3] / d < r) { r = q[3] / d; N = q; } }
+    const X = x * r + off.x, Y = y * r + off.y, Z = z * r + off.z;
+    const big = noise(X * 32, Y * 32, Z * 32), mid = noise(X * 110, Y * 110, Z * 110), fine = noise(X * 330, Y * 330, Z * 330);
+    const e = Math.max(-N[3] * .5, amp * (big * .0035 + mid * .0022 + fine * .0011 - Math.max(0, mid - .4) * .007));
+    p.setXYZ(i, x * r + N[0] * e, y * r + N[1] * e, z * r + N[2] * e);
+    const c = THREE.MathUtils.clamp(.94 + mid * .08 + fine * .08, .74, 1); col[i * 3] = c; col[i * 3 + 1] = c * .995; col[i * 3 + 2] = c * .98;
+  }
+  // Volumen und Schwerpunkt, dann um den Schwerpunkt zentrieren
+  const ix = g.index.array, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), cen = new THREE.Vector3(); let vol = 0;
+  for (let i = 0; i < ix.length; i += 3) {
+    a.fromBufferAttribute(p, ix[i]); b.fromBufferAttribute(p, ix[i + 1]); c.fromBufferAttribute(p, ix[i + 2]);
+    const v = a.dot(n.crossVectors(b, c)) / 6; vol += v; cen.addScaledVector(a.add(b).add(c), v / 4);
+  }
+  cen.divideScalar(vol); g.translate(-cen.x, -cen.y, -cen.z);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
+  const total = cen.clone().add(pre);
+  return { g, vol, cen: total, planes: planes.map(([x, y, z, h]) => [x, y, z, h - (x * cen.x + y * cen.y + z * cen.z)]), off: off.clone().add(cen), r: Math.cbrt(vol * .2387) };
+}
+/** pos/quat gelten im Tischsystem (y = 0 ist die Spiegelfläche). */
+function addPiece(planes, off, pos, quat) {
+  const s = buildPiece(planes, off), q = { ...s, quat: quat.clone(), pos: pos.clone().add(s.cen.clone().applyQuaternion(quat)), vel: new THREE.Vector3(), rest: false, low: 0, holders: [], pull: 0 };
+  q.a = new THREE.Mesh(s.g, flour); q.b = new THREE.Mesh(s.g, flourRefl); q.a.renderOrder = DRAW; q.b.renderOrder = 2;
+  real.add(q.a); refl.add(q.b); drop(q); pieces.push(q); return q;
+}
+function removePiece(q) { real.remove(q.a); refl.remove(q.b); q.g.dispose(); pieces.splice(pieces.indexOf(q), 1); for (const c of q.holders) c.userData.held = null; q.holders = []; }
+function drop(q) {                      // tiefsten Punkt in der aktuellen Lage bestimmen, dann fallen lassen
+  const p = q.g.attributes.position, v = new THREE.Vector3(); let m = 0;
+  const up = v.set(0, 1, 0).applyQuaternion(q.quat.clone().invert());
+  for (let i = 0; i < p.count; i++) m = Math.min(m, p.getX(i) * up.x + p.getY(i) * up.y + p.getZ(i) * up.z);
+  q.low = -m; q.rest = false;
+}
+const onTable = (x, z, m = 0) => Math.abs(x) < W / 2 + m && Math.abs(z) < D / 2 + m;
+function stepPieces(dt) {
+  for (const q of pieces) {
+    if (!q.holders.length) {
+      if (!q.rest) {
+        q.vel.y -= 9.8 * dt; q.pos.addScaledVector(q.vel, dt);
+        const ground = (onTable(q.pos.x, q.pos.z) && q.pos.y > -.02 ? 0 : -height) + q.low - .0012;
+        if (q.pos.y <= ground) { q.pos.y = ground; q.vel.multiplyScalar(0); q.rest = true; }
+      }
+      for (const o of pieces) {         // nicht ineinander liegen
+        if (o === q || o.holders.length || Math.abs(o.pos.y - q.pos.y) > q.r + o.r) continue;
+        const dx = q.pos.x - o.pos.x, dz = q.pos.z - o.pos.z, d = Math.hypot(dx, dz) || 1e-4, need = (q.r + o.r) * .86;
+        if (d < need) { const k = (need - d) * Math.min(1, dt * 5) * (o.vol / (o.vol + q.vol)); q.pos.x += dx / d * k; q.pos.z += dz / d * k; }
+      }
+    }
+    q.a.position.copy(q.pos); q.a.quaternion.copy(q.quat); q.b.position.copy(q.pos); q.b.quaternion.copy(q.quat);
+    q.b.visible = q.pos.y > 0 && onTable(q.pos.x, q.pos.z, .1);
+    q.a.material = q.hot && !q.holders.length ? flourHot : flour; q.hot = false;
+  }
+}
+/** Teilt einen Klumpen entlang einer Ebene (Normale und Punkt im Tischsystem). Kleine Stücke zerfallen ganz zu Mehl. */
+function breakPiece(q, normal, point) {
+  crunch(q.r);
+  if (q.r < CFG.crumbleRadius) {
+    pours.push({ q: null, holders: q.holders.slice(), x: q.pos.x, y: q.pos.y, z: q.pos.z, left: Math.min(q.vol * .2, 4e-6), rate: Math.min(q.vol * .2, 4e-6) / .9, r: q.r });
+    removePiece(q); return [];
+  }
+  const inv = q.quat.clone().invert(), n = normal.clone().normalize().applyQuaternion(inv), h = THREE.MathUtils.clamp(point.clone().sub(q.pos).applyQuaternion(inv).dot(n), -q.r * .3, q.r * .3);
+  const { planes, off, pos, quat } = q, r = q.r; removePiece(q);
+  const A = addPiece([...planes, [n.x, n.y, n.z, h]].map(p => p.slice()), off, pos, quat);
+  // Gegenseite: Bruchfläche mit negativer Normale. Liegt der Ursprung außerhalb, vorher verschieben.
+  const s = n.clone().multiplyScalar(Math.abs(h) + r * .25), shift = pl => pl.map(([x, y, z, d]) => [x, y, z, d - (x * s.x + y * s.y + z * s.z)]);
+  const B = addPiece(shift([...planes, [-n.x, -n.y, -n.z, -h]]), off.clone().add(s), pos.clone().add(s.clone().applyQuaternion(quat)), quat);
+  pours.push({ holders: [], x: point.x, y: point.y, z: point.z, left: Math.min(A.vol * .02, 1.2e-6), rate: 4e-6, r: r * .6 });
+  return [A, B];
+}
+// [x, z, halbe Breite, Höhe, Tiefe, Drehung]
+const LUMPS = [[-.29, -.17, .105, .07, .08, .4], [.03, -.22, .072, .052, .06, 1.7], [-.50, .02, .055, .042, .05, 2.6], [.24, -.19, .04, .032, .036, .9], [.40, -.24, .03, .025, .028, 2.1]];
+function resetLumps() {
+  while (pieces.length) removePiece(pieces[0]);
+  for (const [x, z, sx, sy, sz, ry] of LUMPS) {
+    const pl = [[1, 0, 0, .97], [-1, 0, 0, .97], [0, 0, 1, .97], [0, 0, -1, .97], [0, 1, 0, .82], [0, -1, 0, .5]];
+    for (let i = 0; i < 14; i++) { const n = new THREE.Vector3(rnd() * 2 - 1, (rnd() * 2 - 1) * .8, rnd() * 2 - 1).normalize(); if (n.y < -.2) n.y *= -1; pl.push([n.x, n.y, n.z, .72 + rnd() * .24]); }
+    const planes = pl.map(([a, b, c, h]) => { const v = new THREE.Vector3(a / sx, b / sy, c / sz), l = v.length(); return [v.x / l, v.y / l, v.z / l, h / l]; });
+    const q = addPiece(planes, new THREE.Vector3(rnd() * 9, rnd() * 9, rnd() * 9), new THREE.Vector3(x, sy, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)));
+    q.pos.y = q.low - .0012; q.rest = true;
+  }
+}
+
+/* ───────────── Loses Mehl: ein verschiebbares Höhenfeld auf dem Spiegel ───────────── */
+const CELL = .0025, GX = 320, GZ = 160, X0 = -.40, Z0 = -.06;
+const H = new Float32Array(GX * GZ);                                   // Höhe in Metern
+const hTex = new THREE.DataTexture(new Uint16Array(GX * GZ), GX, GZ, THREE.RedFormat, THREE.HalfFloatType);
+hTex.minFilter = hTex.magFilter = THREE.LinearFilter; hTex.needsUpdate = true;
+let rect = null, texDirty = false, scoreDirty = false;                  // Bereich, der noch nachrutscht
+const clampI = (v, n) => v < 1 ? 1 : v > n - 2 ? n - 2 : v | 0;
+const cellAt = (x, z) => clampI((z - Z0) / CELL, GZ) * GX + clampI((x - X0) / CELL, GX);
+function touch(x, z, m) {
+  const i = clampI((x - X0) / CELL, GX), j = clampI((z - Z0) / CELL, GZ);
+  rect ??= [i, i, j, j]; rect[0] = Math.min(rect[0], i - m); rect[1] = Math.max(rect[1], i + m); rect[2] = Math.min(rect[2], j - m); rect[3] = Math.max(rect[3], j + m);
+  texDirty = scoreDirty = true;
+}
+/** Mehlvolumen (m³) locker um einen Punkt streuen. */
+function deposit(x, z, vol, spread) {
+  const n = 24, dh = vol / n / (CELL * CELL);
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, d = Math.sqrt(-2 * Math.log(1 - Math.random() * .95)) * spread * .6; H[cellAt(x + Math.cos(a) * d, z + Math.sin(a) * d)] += dh; }
+  touch(x, z, Math.ceil(spread * 1.6 / CELL) + 2);
+}
+function relax(passes) {                                               // Schüttwinkel: zu steile Kanten rutschen nach
+  if (!rect) return;
+  const lim = CELL * .85;
+  while (passes--) {
+    let moved = 0; const i0 = Math.max(1, rect[0] - 1), i1 = Math.min(GX - 2, rect[1] + 1), j0 = Math.max(1, rect[2] - 1), j1 = Math.min(GZ - 2, rect[3] + 1);
+    const flip = passes & 1;
+    for (let jj = j0; jj <= j1; jj++) for (let ii = i0; ii <= i1; ii++) {
+      const j = flip ? j1 + j0 - jj : jj, i = flip ? i1 + i0 - ii : ii, k = j * GX + i, h = H[k]; if (h < lim) continue;
+      let best = 0, to = -1;
+      for (const o of NB) { const d = h - H[k + o[0]] - lim * o[1]; if (d > best) { best = d; to = k + o[0]; } }
+      if (best > 2e-5) { const q = best * .42; H[k] -= q; H[to] += q; moved++; }
+    }
+    rect = [i0, i1, j0, j1]; if (!moved) { rect = null; break; }
+    texDirty = scoreDirty = true;
+  }
+}
+const NB = [[1, 1], [-1, 1], [GX, 1], [-GX, 1], [GX + 1, 1.41], [GX - 1, 1.41], [-GX + 1, 1.41], [-GX - 1, 1.41]];
+function uploadPowder() {
+  if (!texDirty) return; texDirty = false; const d = hTex.image.data;
+  for (let i = 0; i < H.length; i++) d[i] = H[i] > 0 ? THREE.DataUtils.toHalfFloat(H[i] * 1000) : 0;
+  hTex.needsUpdate = true;
+}
+function powderMaterial(base) {
+  base.onBeforeCompile = s => {
+    s.uniforms.hT = { value: hTex };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform highp sampler2D hT; varying vec2 vH;')
+      .replace('#include <begin_vertex>', 'vH=uv; vec3 transformed=position; transformed.y=texture2D(hT,uv).r*.001-.0001;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      uniform highp sampler2D hT; uniform mat3 normalMatrix; varying vec2 vH;
+      float hs(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      vec2 cm=vH*vec2(${GX}.,${GZ}.); float ph=texture2D(hT,vH).r, g1=vn(cm*2.3), g2=vn(cm*6.1);
+      if(ph<.12+.5*g1*g1+.25*g2) discard;
+      diffuseColor.rgb*=.86+.09*g1+.09*g2;`)
+      .replace('#include <normal_fragment_maps>', `
+      vec2 tx=vec2(1./${GX}.,1./${GZ}.);
+      vec2 dh=vec2(texture2D(hT,vH+vec2(tx.x,0.)).r-texture2D(hT,vH-vec2(tx.x,0.)).r, texture2D(hT,vH+vec2(0.,tx.y)).r-texture2D(hT,vH-vec2(0.,tx.y)).r)/5.;
+      dh+=(vec2(vn(cm*3.1+7.),vn(cm*3.1+31.))-.5)*.5+(vec2(vn(cm*8.+3.),vn(cm*8.+57.))-.5)*.35;
+      normal=normalize(normalMatrix*vec3(-dh.x,1.,-dh.y));`);
+  };
+  return base;
+}
+for (const [parent, mat, order, div] of [[real, new THREE.MeshStandardMaterial({ color: 0xf0ebdf, roughness: 1 }), DRAW, 1], [refl, inMirror(new THREE.MeshStandardMaterial({ color: 0xf0ebdf, roughness: 1 })), 2, 2]]) {
+  const g = new THREE.PlaneGeometry(GX * CELL, GZ * CELL, GX / div, GZ / div).rotateX(-Math.PI / 2), uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+  const m = new THREE.Mesh(g, powderMaterial(mat)); m.position.set(X0 + GX * CELL / 2, 0, Z0 + GZ * CELL / 2); m.renderOrder = order; m.frustumCulled = false; parent.add(m);
+}
+/* Mehl, das gerade aus den Händen rieselt */
+const pours = [], down = new THREE.Vector3(0, 0, 0);
+function stepPours(dt) {
+  for (let i = pours.length - 1; i >= 0; i--) {
+    const p = pours[i], hs = p.holders.filter(c => c.userData.tipL);
+    if (hs.length) { p.x = p.z = p.y = 0; for (const c of hs) { p.x += c.userData.tipL.x / hs.length; p.y += c.userData.tipL.y / hs.length; p.z += c.userData.tipL.z / hs.length; } }
+    const v = Math.min(p.left, p.rate * dt); p.left -= v;
+    const x = THREE.MathUtils.clamp(p.x, X0 + .02, X0 + GX * CELL - .02), z = THREE.MathUtils.clamp(p.z, Z0 + .02, Z0 + GZ * CELL - .02);
+    deposit(x, z, v, THREE.MathUtils.clamp(p.r * .5, .006, .02));
+    for (let n = 0; n < 5; n++) emit(top.localToWorld(vTmp.set(x + (Math.random() - .5) * .02, Math.max(.01, p.y), z + (Math.random() - .5) * .02)), down, .12);
+    if (p.left <= 0) pours.splice(i, 1);
+  }
+}
+
+/* ───────────── Wie gerade ist die Linie? ───────────── */
+const fit = { score: 0, x: 0, z: 0, ux: 1, uz: 0, lo: 0, hi: 0, vol: 0, tip: '' };
+const bins = new Float32Array(260);
+function measure() {
+  let m = 0, sx = 0, sz = 0, xx = 0, zz = 0, xz = 0;
+  for (let j = 0, k = 0; j < GZ; j++) for (let i = 0; i < GX; i++, k++) { const h = H[k]; if (h > .0003) { const x = i * CELL, z = j * CELL; m += h; sx += h * x; sz += h * z; xx += h * x * x; zz += h * z * z; xz += h * x * z; } }
+  fit.vol = m * CELL * CELL; if (fit.vol < 2e-7) { fit.score = 0; fit.tip = ''; return; }
+  sx /= m; sz /= m; xx = xx / m - sx * sx; zz = zz / m - sz * sz; xz = xz / m - sx * sz;
+  const a = .5 * Math.atan2(2 * xz, xx - zz), ux = Math.cos(a), uz = Math.sin(a), B = .005;
+  bins.fill(0);
+  for (let j = 0, k = 0; j < GZ; j++) for (let i = 0; i < GX; i++, k++) if (H[k] > .0003) bins[Math.max(0, Math.min(259, Math.floor(((i * CELL - sx) * ux + (j * CELL - sz) * uz) / B) + 130))] += H[k];
+  let lo = 0, hi = 259, c = 0; while ((c += bins[lo]) < m * .01) lo++; c = 0; while ((c += bins[hi]) < m * .01) hi--;
+  const nb = hi - lo + 1, len = nb * B; let full = 0; for (let i = lo; i <= hi; i++) if (bins[i] > m / nb * .25) full++;
+  const half = Math.max(.009, Math.sqrt(fit.vol / len / .225) * .8); let inside = 0;
+  for (let j = 0, k = 0; j < GZ; j++) for (let i = 0; i < GX; i++, k++) if (H[k] > .0003 && Math.abs((j * CELL - sz) * ux - (i * CELL - sx) * uz) < half) inside += H[k];
+  const straight = inside / m, whole = full / nb, long = Math.min(1, len / CFG.minLine), enough = Math.min(1, fit.vol / 1.5e-6);
+  Object.assign(fit, { x: X0 + sx + CELL / 2, z: Z0 + sz + CELL / 2, ux, uz, lo: (lo - 130) * B, hi: (hi - 129) * B, score: straight * whole * long * enough });
+  const w = Math.min(straight, whole, long, enough);
+  fit.tip = w === enough ? 'mehr Mehl zerbröseln' : w === long ? 'mit der Klinge von vorn und hinten schieben' : w === whole ? 'gleichmäßiger verteilen' : 'Ränder gerade schieben';
+}
+/* Feiner Mehlstaub auf dem Glas */
+function dust(w, d, x, z, ry, fn, opacity) {
+  const t = canvasTex(256, 256, (g) => {
+    const im = g.createImageData(256, 256);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      const u = x / 127.5 - 1, v = y / 127.5 - 1, i = (y * 256 + x) * 4;
+      const n = .5 + .5 * noise(x * .035, y * .035, 3) + .35 * noise(x * .13, y * .13, 9);
+      im.data[i] = 247; im.data[i + 1] = 244; im.data[i + 2] = 236;
+      im.data[i + 3] = 255 * THREE.MathUtils.clamp(fn(u, v) * n * (.55 + .9 * Math.pow(hash(x, y, 1), 3)), 0, 1);
+    }
+    g.putImageData(im, 0, 0);
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, opacity }));
+  m.position.set(x, .0006, z); m.rotation.y = ry; m.renderOrder = DRAW; real.add(m); return m;
+}
+dust(.8, .4, -.14, -.12, 0, (u, v) => Math.pow(Math.max(0, 1 - Math.hypot(u, v)), 1.2), .4);
+
+
+/* ───────────── Mehlwolke ───────────── */
+const PN = 3600, P = { pos: new Float32Array(PN * 3), vel: new Float32Array(PN * 3), life: new Float32Array(PN), max: new Float32Array(PN), size: new Float32Array(PN), base: new Float32Array(PN), alpha: new Float32Array(PN), rest: new Uint8Array(PN), next: 0, alive: false };
+const cloudGeo = new THREE.BufferGeometry();
+cloudGeo.setAttribute('position', new THREE.BufferAttribute(P.pos, 3));
+cloudGeo.setAttribute('size', new THREE.BufferAttribute(P.size, 1));
+cloudGeo.setAttribute('alpha', new THREE.BufferAttribute(P.alpha, 1));
+const cloudMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: { vh: { value: 1000 } },
+  vertexShader: `attribute float size, alpha; uniform float vh; varying float a;
+    void main(){ vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m; float px=size*projectionMatrix[1][1]*vh*.5/max(.02,-m.z);
+      a=alpha*smoothstep(.03,.12,-m.z)*min(1.,px/1.5); gl_PointSize=clamp(px,1.5,220.); if(alpha<=0.) gl_Position=vec4(2.,2.,2.,1.); }`,
+  fragmentShader: `varying float a; void main(){ float d=length(gl_PointCoord-.5)*2.; float k=exp(-d*d*3.)-.05; if(k<=0.) discard; gl_FragColor=vec4(vec3(.97,.955,.92),a*k); }`
+});
+const cloud = new THREE.Points(cloudGeo, cloudMat); cloud.frustumCulled = false; cloud.renderOrder = 30; scene.add(cloud);
+function emit(p, dir, up = 1) {
+  const i = P.next; P.next = (i + 1) % PN; P.alive = true;
+  const puff = Math.random() < .3, sp = puff ? .3 + Math.random() * .6 : .5 + Math.random() * 1.7, k = i * 3, j = () => (Math.random() - .5);
+  P.pos[k] = p.x + j() * .01; P.pos[k + 1] = p.y + Math.random() * .004; P.pos[k + 2] = p.z + j() * .01;
+  P.vel[k] = (dir.x + j() * .75) * sp * up; P.vel[k + 1] = (.06 + Math.random() * .42 * sp) * (up < 1 ? -.3 : 1); P.vel[k + 2] = (dir.z + j() * .75) * sp * up;
+  P.max[i] = P.life[i] = puff ? 1.4 + Math.random() * 1.6 : 1 + Math.random() * 1.4;
+  P.base[i] = puff ? .022 + Math.random() * .03 : .0014 + Math.random() * .0026; P.rest[i] = 0; P.size[i] = P.base[i]; P.alpha[i] = puff ? .16 : .95;
+}
+const vTmp = new THREE.Vector3(), mInv = new THREE.Matrix4();
+function stepCloud(dt, time) {
+  if (!P.alive) return;
+  P.alive = false; mInv.copy(top.matrixWorld).invert();
+  for (let i = 0, k = 0; i < PN; i++, k += 3) {
+    if (P.life[i] <= 0) continue;
+    P.life[i] -= dt; P.alive = true;
+    const t = Math.max(0, P.life[i] / P.max[i]), puff = P.base[i] > .01;
+    if (!P.rest[i]) {
+      const drag = Math.exp(-dt * (puff ? 2.6 : 2)), s = time * .8;
+      P.vel[k] = P.vel[k] * drag + noise(P.pos[k] * 5, P.pos[k + 1] * 5, s) * dt * .5;
+      P.vel[k + 1] = P.vel[k + 1] * drag - dt * (puff ? .02 : .55);
+      P.vel[k + 2] = P.vel[k + 2] * drag + noise(P.pos[k + 2] * 5, s, P.pos[k + 1] * 5) * dt * .5;
+      P.pos[k] += P.vel[k] * dt; P.pos[k + 1] += P.vel[k + 1] * dt; P.pos[k + 2] += P.vel[k + 2] * dt;
+      if (P.vel[k + 1] < 0) {                         // auf der Tischplatte liegen bleiben
+        vTmp.set(P.pos[k], P.pos[k + 1], P.pos[k + 2]).applyMatrix4(mInv);
+        if (vTmp.y < .001 && vTmp.y > -.03 && Math.abs(vTmp.x) < W / 2 && Math.abs(vTmp.z) < D / 2) {
+          P.pos[k + 1] = height + table.position.y + .0012; if (puff) P.vel[k + 1] = 0; else P.rest[i] = 1;
+        }
+      }
+    }
+    if (puff) { P.size[i] = P.base[i] * (1 + (1 - t) * 3.2); P.alpha[i] = .16 * t * t; }
+    else P.alpha[i] = .95 * Math.min(1, t * 2.5);
+    if (P.life[i] <= 0) P.alpha[i] = 0;
+  }
+  cloudGeo.attributes.position.needsUpdate = cloudGeo.attributes.size.needsUpdate = cloudGeo.attributes.alpha.needsUpdate = true;
+}
+
+/* ───────────── Pustegeräusch ───────────── */
+let audio;
+function unlockAudio() { try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { /* ohne Ton weiter */ } }
+function crunch(size) {
+  if (!audio) return; const t = audio.currentTime, dur = .28, sr = audio.sampleRate, buf = audio.createBuffer(1, sr * dur, sr), d = buf.getChannelData(0); let e = 0;
+  for (let i = 0; i < d.length; i++) { if (Math.random() < .004) e = Math.random(); e *= .994; d[i] = (Math.random() * 2 - 1) * e * (1 - i / d.length); }
+  const n = audio.createBufferSource(); n.buffer = buf; const f = audio.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = THREE.MathUtils.clamp(60 / size, 700, 4000);
+  const g = audio.createGain(); g.gain.value = .9; n.connect(f).connect(g).connect(audio.destination); n.start(t);
+}
+function whoosh() {
+  if (!audio) return;
+  const t = audio.currentTime, dur = 1.3, buf = audio.createBuffer(1, audio.sampleRate * dur, audio.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const n = audio.createBufferSource(); n.buffer = buf;
+  const f = audio.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = .7;
+  f.frequency.setValueAtTime(500, t); f.frequency.linearRampToValueAtTime(1500, t + .18); f.frequency.exponentialRampToValueAtTime(350, t + dur);
+  const g = audio.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.5, t + .12); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  n.connect(f).connect(g).connect(audio.destination); n.start();
+}
+
+/* ───────────── Pusten ───────────── */
+const blowDir = new THREE.Vector3(0, 0, -1), mouth = new THREE.Vector3(), nearest = new THREE.Vector3(), right = new THREE.Vector3();
+// bauen → fertig (Linie ≥ 90 %) → pusten → weg
+const line = { state: 'bauen', front: 0, from: 0 };
+let dwell = 0, scoreT = 0;
+function startBlow(m) {                                                // m = Mund im Tischsystem
+  line.from = THREE.MathUtils.clamp((m.x - fit.x) * fit.ux + (m.z - fit.z) * fit.uz, fit.lo, fit.hi); line.front = 0; line.state = 'pusten';
+  blowDir.set(fit.x + fit.ux * line.from - m.x, 0, fit.z + fit.uz * line.from - m.z);
+  if (blowDir.length() < .04) blowDir.set(0, 0, -1);                   // Mund direkt darüber: vom Benutzer weg
+  blowDir.normalize().transformDirection(top.matrixWorld); whoosh(); for (const c of controllers) pulse(c, .35, 250);
+}
+/** Prüft die Kopfhaltung: nah genug an der Linie und seitlich geneigt. */
+function checkHead(pos, quat, dt) {
+  mouth.set(0, -.07, -.05).applyQuaternion(quat).add(pos).applyMatrix4(topInv);
+  const dx = mouth.x - fit.x, dz = mouth.z - fit.z, s = dx * fit.ux + dz * fit.uz, over = Math.max(fit.lo - s, s - fit.hi, 0), d = Math.hypot(over, mouth.y, -dx * fit.uz + dz * fit.ux);
+  const tilt = Math.asin(Math.min(1, Math.abs(right.set(1, 0, 0).applyQuaternion(quat).y))) * 57.2958;
+  dwell = d < CFG.blowDistance && mouth.y > -.05 && tilt > CFG.blowTilt ? dwell + dt : 0;
+  if (dwell > CFG.blowDwell) { dwell = 0; startBlow(mouth); }
+}
+function stepLine(dt) {
+  if (line.state === 'pusten') {
+    line.front += dt * CFG.blowSpeed; let left = 0;
+    for (let j = 0, k = 0; j < GZ; j++) for (let i = 0; i < GX; i++, k++) {
+      if (H[k] <= 0) continue;
+      const x = X0 + (i + .5) * CELL, z = Z0 + (j + .5) * CELL;
+      if (line.front > Math.abs((x - fit.x) * fit.ux + (z - fit.z) * fit.uz - line.from) + .02 * hash(i >> 2, j >> 2, 1)) {
+        H[k] = Math.max(0, H[k] - dt * (H[k] * 4 + .008));
+        if (Math.random() < dt * 9) emit(top.localToWorld(vTmp.set(x, .003, z)), blowDir);
+      }
+      if (H[k] > 0) left++;
+    }
+    texDirty = true;
+    if (!left) { rect = null; fit.score = fit.vol = 0; line.state = 'weg'; }
+  } else {
+    relax(3); scoreT -= dt;
+    if (scoreDirty && scoreT <= 0) {
+      scoreT = .15; scoreDirty = false; measure();
+      if (fit.vol > 2e-7) {
+        if (line.state === 'weg') line.state = 'bauen';
+        if (line.state === 'bauen' && fit.score >= CFG.goal && !pours.length && !rect) { line.state = 'fertig'; for (const c of controllers) pulse(c, .5, 150); }
+        else if (line.state === 'fertig' && fit.score < CFG.goal - .05) line.state = 'bauen';
+      }
+    }
+  }
+  uploadPowder();
+}
+function restart() { H.fill(0); rect = null; pours.length = 0; texDirty = true; fit.score = fit.vol = 0; line.state = 'bauen'; resetLumps(); }
+function guideText() {
+  if (mode === 'zielen') return press?.carry ? 'Loslassen: Tisch abstellen' : 'Auf den Boden zielen und klicken\nHalten + Hand heben: Tischhöhe';
+  if (line.state === 'pusten') return '';
+  if (line.state === 'weg') return 'Weg! Neben den Tisch klicken: neue Klumpen';
+  if (line.state === 'fertig') return `Linie: ${Math.floor(fit.score * 100)} % · geschafft!\nKopf schräg nah dran: wegpusten`;
+  if (fit.vol > 2e-7) return `Linie: ${Math.min(89, Math.floor(fit.score * 100))} % von 90 %\n${fit.tip}`;
+  return 'Klumpen mit beiden Händen greifen\nund auseinanderziehen, bis er zerbröselt';
+}
+
+/* ───────────── Hinweistext im Raum ───────────── */
+const hintCanvas = document.createElement('canvas'); hintCanvas.width = 1024; hintCanvas.height = 176;
+const hintTex = new THREE.CanvasTexture(hintCanvas); hintTex.colorSpace = THREE.SRGBColorSpace;
+const hint = new THREE.Mesh(new THREE.PlaneGeometry(.64, .11), new THREE.MeshBasicMaterial({ map: hintTex, transparent: true, depthWrite: false }));
+hint.renderOrder = 40; hint.visible = false; scene.add(hint);
+let said = null;
+function say(text) {
+  if (text === said) return; said = text; hint.visible = !!text; if (!text) return;
+  const g = hintCanvas.getContext('2d'); g.clearRect(0, 0, 1024, 176);
+  g.fillStyle = 'rgba(18,21,24,.88)'; g.beginPath(); g.roundRect(4, 4, 1016, 168, 28); g.fill();
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const lines = text.split('\n'); let size = lines.length > 1 ? 50 : 58;
+  do { g.font = `600 ${size}px system-ui,sans-serif`; size -= 2; } while (lines.some(l => g.measureText(l).width > 950));
+  lines.forEach((l, i) => g.fillText(l, 512, 90 + (i - (lines.length - 1) / 2) * 64)); hintTex.needsUpdate = true;
+}
+
+/* ───────────── Hinstellen & Versetzen ───────────── */
+let session = null, mode = 'vorschau', anchor = null, wantAnchor = false, active = null, yawExtra = 0, stickHeight = CFG.tableH;
+let press = null;           // { c, t, y, h, carry }
+const target = new THREE.Vector3(), rayO = new THREE.Vector3(), rayD = new THREE.Vector3(), headP = new THREE.Vector3(0, 1.6, 0), headQ = new THREE.Quaternion();
+const dot = new THREE.IcosahedronGeometry(.004, 2);
+const rayGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
+const controllers = [0, 1].map(i => {
+  const c = renderer.xr.getController(i);
+  const r = new THREE.Line(rayGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .7 }));
+  r.scale.z = 1.2; r.visible = false; r.renderOrder = 35; c.add(r); c.userData.ray = r; scene.add(c);
+  const d = new THREE.Mesh(dot, new THREE.MeshBasicMaterial({ color: 0x8ec5ff })); d.renderOrder = 35; d.visible = false; c.userData.dot = d; scene.add(d);
+  c.addEventListener('connected', e => { c.userData.src = e.data; if (!active || e.data.handedness === 'right') active = c; });
+  c.addEventListener('disconnected', () => { letGo(c); if (press?.c === c) release(); c.userData.src = null; c.userData.tipL = null; if (active === c) active = controllers.find(o => o.userData.src) || null; });
+  c.addEventListener('selectstart', () => {
+    if (c.userData.held || (mode === 'steht' && grab(c, 'select'))) return;
+    if (press) return; active = c;
+    press = { c, t: performance.now(), y: c.position.y, h: height, carry: false };
+    if (mode === 'zielen') { aim(1); press.setting = true; }
+  });
+  c.addEventListener('selectend', () => { if (c.userData.held) { if (c.userData.button === 'select') letGo(c); return; } if (press?.c === c) release(); });
+  c.addEventListener('squeezestart', () => { if (c.userData.held || (mode === 'steht' && grab(c, 'squeeze'))) return; if (press || !away(c) || mode !== 'steht') return; active = c; press = { c, carry: true }; lift(); });
+  c.addEventListener('squeezeend', () => { if (c.userData.held) { if (c.userData.button === 'squeeze') letGo(c); return; } if (press?.c === c) release(); });
+  return c;
+});
+function lift() { mode = 'zielen'; anchor?.delete?.(); anchor = null; }
+/** Hand ist klar neben oder über dem Tisch, damit beim Arbeiten nichts verrutscht. */
+const away = c => { const t = c.userData.tipL; return !t || !onTable(t.x, t.z, .1) || t.y > .35; };
+function release() {
+  const p = press; press = null;
+  if (p.setting || p.carry) setDown(); else if (mode === 'steht' && line.state === 'weg' && away(p.c)) restart();
+}
+function setDown() {
+  mode = 'steht'; wantAnchor = true; stickHeight = height; dwell = 0;
+}
+/** Tisch dorthin bewegen, wo der Strahl den Boden trifft. */
+function aim(k) {
+  if (active?.userData.src) { rayO.setFromMatrixPosition(active.matrixWorld); rayD.set(0, 0, -1).transformDirection(active.matrixWorld); }
+  else { rayO.copy(headP); rayD.set(0, 0, -1).applyQuaternion(headQ); }
+  const flat = Math.hypot(rayD.x, rayD.z) || 1e-4;
+  const run = THREE.MathUtils.clamp(rayD.y < -.02 ? rayO.y / -rayD.y * flat : 9, .75, 4);
+  target.set(rayO.x + rayD.x / flat * run, 0, rayO.z + rayD.z / flat * run);
+  table.position.lerp(target, k);
+  table.rotation.y = Math.atan2(headP.x - table.position.x, headP.z - table.position.z) + yawExtra;
+}
+function sticks(dt) {
+  for (const c of controllers) {
+    const a = c.userData.src?.gamepad?.axes; if (!a || a.length < 4) continue;
+    if (Math.abs(a[2]) > .25) { yawExtra -= a[2] * dt * 1.8; if (mode === 'steht') { table.rotation.y -= a[2] * dt * 1.8; dropAnchor(); } }
+    if (Math.abs(a[3]) > .25) { setHeight(height - a[3] * dt * .35); }
+  }
+}
+function dropAnchor() { anchor?.delete?.(); anchor = null; wantAnchor = true; }
+
+/* ───────────── Rasierklinge ───────────── */
+const blade = { pos: new THREE.Vector3(.36, .0005, .12), yaw: -.55, up: 0, holder: null, a: new THREE.Group(), b: new THREE.Group(), last: null, cool: 0 };
+const BL = .0215 * 1.35, BH = .011 * 1.35;
+{
+  const s = new THREE.Shape(), a = .0215, b = .011, n = .0028;
+  s.moveTo(-a + n, -b); s.lineTo(a - n, -b); s.lineTo(a - n, -b + n); s.lineTo(a, -b + n); s.lineTo(a, b - n); s.lineTo(a - n, b - n);
+  s.lineTo(a - n, b); s.lineTo(-a + n, b); s.lineTo(-a + n, b - n); s.lineTo(-a, b - n); s.lineTo(-a, -b + n); s.lineTo(-a + n, -b + n); s.closePath();
+  const h = new THREE.Path(), w = .0011;      // Langloch mit drei Öffnungen
+  const pts = [[-.0155, w], [-.0125, w], [-.0125, .0026], [-.0095, .0026], [-.0095, w], [-.0028, w], [-.0028, .0030], [.0028, .0030], [.0028, w], [.0095, w], [.0095, .0026], [.0125, .0026], [.0125, w], [.0155, w]];
+  [...pts, ...pts.slice().reverse().map(([x, y]) => [x, -y])].forEach(([x, y], i) => i ? h.lineTo(x, y) : h.moveTo(x, y)); h.closePath(); s.holes.push(h);
+  const g = new THREE.ExtrudeGeometry(s, { depth: .0003, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -.00015, 0);
+  const edge = new THREE.PlaneGeometry(2 * (a - n), .0021).rotateX(-Math.PI / 2);
+  const body = new THREE.MeshStandardMaterial({ color: 0xc3c8ce, metalness: 1, roughness: .3, envMapIntensity: 2.6 });
+  const honed = new THREE.MeshStandardMaterial({ color: 0xf1f4f7, metalness: 1, roughness: .12, envMapIntensity: 4, side: THREE.DoubleSide });
+  for (const [grp, parent, f, order] of [[blade.a, real, m => m, DRAW], [blade.b, refl, inMirror, 2]]) {
+    grp.scale.setScalar(1.35); grp.rotation.order = 'YXZ'; parent.add(grp); const m1 = f(body), m2 = f(honed);
+    grp.add(new THREE.Mesh(g, m1));
+    for (const sg of [-1, 1]) for (const y of [-1, 1]) { const e = new THREE.Mesh(edge, m2); e.position.set(0, y * .00022, sg * (b - .00105)); grp.add(e); }
+    grp.traverse(o => o.renderOrder = order);
+  }
+}
+/** Schiebt Mehl vor der Klinge her. Bewegung von a nach b, Unterkante auf Höhe yb. */
+function sweep(a, b, yb) {
+  const dYaw = b.yaw - a.yaw, steps = Math.min(90, Math.ceil(Math.max(Math.hypot(b.x - a.x, b.z - a.z), Math.abs(dYaw) * BL) / (CELL * .6)));
+  for (let s = 1; s <= steps; s++) {
+    const f = s / steps, x = mix(a.x, b.x, f), z = mix(a.z, b.z, f), yaw = a.yaw + dYaw * f, dx = (b.x - a.x) / steps, dz = (b.z - a.z) / steps, dy = dYaw / steps;
+    const ux = Math.cos(yaw), uz = -Math.sin(yaw), nx = -uz, nz = ux; let hit = false;
+    for (let t = -BL; t <= BL; t += CELL * .5) {
+      const mx = dx - Math.sin(yaw) * t * dy, mz = dz - Math.cos(yaw) * t * dy, vn = mx * nx + mz * nz, vu = mx * ux + mz * uz;
+      const across = Math.abs(vn) > Math.abs(vu) * .25, px = x + ux * t, pz = z + uz * t;
+      if (Math.abs(px - X0 - GX * CELL / 2) > GX * CELL / 2 || Math.abs(pz - Z0 - GZ * CELL / 2) > GZ * CELL / 2) continue;
+      for (let k = -1; k <= 1; k++) {
+        const c = cellAt(px + nx * k * CELL * .5, pz + nz * k * CELL * .5), ex = H[c] - yb; if (ex <= 1e-6) continue;
+        const q = across ? ex : ex * .3, d = across ? Math.sign(vn) * CELL * 1.6 : 0, l = across ? 0 : Math.sign(vu) * CELL * 1.5;
+        const to = cellAt(px + nx * d + ux * l, pz + nz * d + uz * l); if (to === c) continue;
+        H[c] -= q; H[to] += q; hit = true;
+        if (across && H[to] > CFG.ridge) {                             // zusammengedrücktes Mehl weicht zu den Enden hin aus
+          const over = (H[to] - CFG.ridge) * .6, side = Math.sign(t || 1) * CELL * 7; H[to] -= over; H[cellAt(px + nx * d + ux * side, pz + nz * d + uz * side)] += over;
+        }
+      }
+    }
+    if (hit) { touch(x, z, Math.ceil(BL / CELL) + 4); if (s % 3 === 0) relax(1); }
+  }
+}
+const bt = new THREE.Vector3();
+function stepBlade(dt) {
+  const c = blade.holder; blade.cool -= dt;
+  if (c) {
+    const k = 1 - Math.exp(-dt * 28); bt.copy(c.userData.tipL);
+    let bottom = bt.y - .028; const over = onTable(bt.x, bt.z);
+    if (over && bottom < .004) bottom = 0;                             // Unterkante gleitet auf dem Glas
+    blade.up = Math.min(1, blade.up + dt * 6);
+    const oldBottom = blade.pos.y - BH, prev = blade.last; bt.y = bottom + BH;
+    blade.pos.lerp(bt, k); if (over && blade.pos.y < BH) blade.pos.y = BH;
+    let want = (yawOf(c.userData.quatL) - blade.yaw0); want = Math.atan2(Math.sin(want), Math.cos(want)) * 1.6;
+    blade.yaw += (want - blade.yaw) * k;
+    const now = { x: blade.pos.x, z: blade.pos.z, yaw: blade.yaw }, b = blade.pos.y - BH;
+    if (prev && over && b < .012) sweep(prev, now, b);
+    blade.last = now;
+    if (dt > 0 && (oldBottom - b) / dt > .12 && blade.cool <= 0) {     // von oben hacken teilt einen Klumpen
+      const ux = Math.cos(blade.yaw), uz = -Math.sin(blade.yaw);
+      for (const q of pieces) {
+        if (q.holders.length || !q.rest) continue;
+        const dx = q.pos.x - now.x, dz = q.pos.z - now.z;
+        if (Math.abs(dx * ux + dz * uz) < BL + q.r * .6 && Math.abs(-dx * uz + dz * ux) < q.r * .7 && b < q.pos.y + q.r * .2) {
+          blade.cool = .35; const n = new THREE.Vector3(-uz, 0, ux), parts = breakPiece(q, n, blade.pos.clone().setY(q.pos.y));
+          parts.forEach((p, i) => { p.pos.addScaledVector(n, (i ? 1 : -1) * .006); }); pulse(c, .6, 60); break;
+        }
+      }
+    }
+  } else { blade.up = Math.max(0, blade.up - dt * 6); blade.pos.y = mix(.0012, Math.max(.0012, blade.pos.y), Math.exp(-dt * 14)); }
+  for (const g of [blade.a, blade.b]) { g.position.copy(blade.pos); g.rotation.set(blade.up * Math.PI / 2, blade.yaw, 0); }
+  blade.b.visible = onTable(blade.pos.x, blade.pos.z, .02);
+}
+const fw = new THREE.Vector3();
+const yawOf = q => { fw.set(0, 0, -1).applyQuaternion(q); if (Math.hypot(fw.x, fw.z) < .35) fw.set(0, 1, 0).applyQuaternion(q); return Math.atan2(-fw.x, -fw.z); };
+
+/* ───────────── Greifen & Zerreißen ───────────── */
+const topInv = new THREE.Matrix4(), topQ = new THREE.Quaternion();
+const pulse = (c, s, ms) => c?.userData.src?.gamepad?.hapticActuators?.[0]?.pulse?.(s, ms);
+function reach(c) {                                                    // nächster Gegenstand in Griffweite
+  const t = c.userData.tipL; if (!t) return null; let best = null, bd = 0;
+  for (const q of pieces) { if (q.holders.includes(c)) continue; const s = q.r * .75 + .05 - t.distanceTo(q.pos); if (s > bd) { bd = s; best = q; } }
+  if (!blade.holder) { const s = .06 - t.distanceTo(blade.pos); if (s > 0 && s + .03 > bd) best = blade; }
+  return best;
+}
+function hold(q, c) {
+  if (!q.holders.includes(c)) q.holders.push(c);
+  c.userData.held = q; const [a, b] = q.holders, inv = a.userData.quatL.clone().invert();
+  q.offQ = inv.clone().multiply(q.quat);
+  if (b) { q.mid = q.pos.clone().sub(a.userData.tipL.clone().add(b.userData.tipL).multiplyScalar(.5)); q.d0 = a.userData.tipL.distanceTo(b.userData.tipL); }
+  else q.offP = q.pos.clone().sub(a.userData.tipL).applyQuaternion(inv);
+}
+function grab(c, button) {
+  const o = reach(c); if (!o) return false; c.userData.button = button; pulse(c, .3, 30);
+  if (o === blade) { blade.holder = c; c.userData.held = blade; blade.last = null; blade.yaw0 = yawOf(c.userData.quatL); } else hold(o, c);
+  return true;
+}
+function letGo(c) {
+  const o = c.userData.held; c.userData.held = null; if (!o) return;
+  if (o === blade) { blade.holder = null; blade.last = null; if (!onTable(blade.pos.x, blade.pos.z, -.04)) { blade.pos.set(.36, .03, .12); blade.yaw = -.55; } return; }
+  o.holders.splice(o.holders.indexOf(c), 1);
+  if (o.holders.length) hold(o, o.holders[0]); else { o.vel.copy(c.userData.velL).clampLength(0, 2.5); drop(o); }
+}
+const axis = new THREE.Vector3();
+function stepHands(dt) {
+  for (const c of controllers) if (c.userData.tipL && !c.userData.held) { const o = reach(c); if (o && o !== blade) o.hot = true; }
+  for (const q of pieces.slice()) {
+    const [a, b] = q.holders; if (!a) continue;
+    q.quat.copy(a.userData.quatL).multiply(q.offQ);
+    if (b) {
+      axis.subVectors(b.userData.tipL, a.userData.tipL); const d = axis.length(), stretch = d - q.d0, need = Math.max(.02, q.r * .55);
+      q.pos.copy(a.userData.tipL).add(b.userData.tipL).multiplyScalar(.5).add(q.mid);
+      q.pull -= dt; if (stretch > .006 && q.pull <= 0) { q.pull = .06; const s = Math.min(1, stretch / need) * .7; pulse(a, s, 40); pulse(b, s, 40); }
+      if (stretch > need) {
+        const parts = breakPiece(q, axis.clone(), q.pos.clone()); pulse(a, 1, 90); pulse(b, 1, 90);
+        if (parts.length) { parts[0].pos.addScaledVector(axis.normalize(), -.004); hold(parts[0], a); hold(parts[1], b); }
+      }
+    } else {
+      q.pos.copy(q.offP).applyQuaternion(a.userData.quatL).add(a.userData.tipL);
+      if (onTable(q.pos.x, q.pos.z) && q.pos.y > -.1) q.pos.y = Math.max(q.pos.y, q.r * .55);
+    }
+  }
+}
+
+/* Echte Hände bleiben vor dem Tisch sichtbar: unsichtbare Kugeln entlang der Finger schneiden das Bild frei. */
+const BONES = [];
+for (const f of ['thumb', 'index-finger', 'middle-finger', 'ring-finger', 'pinky-finger']) {
+  const j = ['metacarpal', 'phalanx-proximal', ...(f === 'thumb' ? [] : ['phalanx-intermediate']), 'phalanx-distal', 'tip'].map(n => f + '-' + n);
+  BONES.push(['wrist', j[0]]); for (let i = 1; i < j.length; i++) BONES.push([j[i - 1], j[i]]);
+}
+const handMask = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ colorWrite: false }), BONES.length * 4 * 2);
+handMask.renderOrder = 0; handMask.frustumCulled = false; handMask.count = 0; scene.add(handMask);
+const hm = new THREE.Matrix4();
+/** Greifpunkt und Handdrehung je Hand/Controller bestimmen. */
+function readHands(xf, space, dt) {
+  topInv.copy(top.matrixWorld).invert(); topQ.setFromRotationMatrix(topInv); handMask.count = 0;
+  for (const c of controllers) {
+    const u = c.userData, src = u.src; let ok = false; u.tip ??= new THREE.Vector3(); u.quat ??= new THREE.Quaternion();
+    if (src?.hand && xf.getJointPose) {
+      const J = {}, get = n => J[n] ??= (src.hand.get(n) && xf.getJointPose(src.hand.get(n), space)) || null, t = get('thumb-tip'), i = get('index-finger-tip'), w = get('wrist');
+      if (t && i && w) {
+        const a = t.transform.position, b = i.transform.position, o = w.transform.orientation;
+        u.tip.set((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); u.quat.set(o.x, o.y, o.z, o.w); ok = true;
+        for (const [m, n] of BONES) {
+          const A = get(m), B = get(n); if (!A || !B) continue; const p = A.transform.position, q = B.transform.position;
+          for (let s = 0; s < 4; s++) { const f = (s + .5) / 4, r = mix(A.radius || .01, B.radius || .008, f) * 1.08; hm.makeScale(r, r, r).setPosition(mix(p.x, q.x, f), mix(p.y, q.y, f), mix(p.z, q.z, f)); handMask.setMatrixAt(handMask.count++, hm); }
+        }
+      }
+    } else if (src?.gripSpace) {
+      const g = xf.getPose(src.gripSpace, space);
+      if (g) { const p = g.transform.position, o = g.transform.orientation; u.quat.set(o.x, o.y, o.z, o.w); u.tip.set(0, 0, -.05).applyQuaternion(u.quat).add(p); ok = true; }
+    }
+    if (ok) {
+      const n = u.tip.clone().applyMatrix4(topInv); u.velL ??= new THREE.Vector3();
+      if (u.tipL && dt > 0) u.velL.lerp(vTmp.subVectors(n, u.tipL).divideScalar(dt), .35);
+      u.tipL = n; u.quatL = topQ.clone().multiply(u.quat);
+    } else if (!u.held) u.tipL = null;                                 // beim Halten kurz verlorene Hand: Position behalten
+    u.dot.visible = !!u.tipL && !src?.hand && mode === 'steht'; u.dot.position.copy(u.tip);
+  }
+  handMask.instanceMatrix.needsUpdate = true;
+}
+
+resetLumps();
+
+/* ───────────── Schleife ───────────── */
+let last = 0; const size = new THREE.Vector2(), e1 = new THREE.Euler();
+function frame(time, xf) {
+  const dt = Math.min(.05, (time - last) / 1000 || 0); last = time;
+  if (session && xf) {
+    const space = renderer.xr.getReferenceSpace(), vp = xf.getViewerPose(space);
+    if (vp) { const { position: p, orientation: o } = vp.transform; headP.set(p.x, p.y, p.z); headQ.set(o.x, o.y, o.z, o.w); }
+    sticks(dt);
+    if (mode === 'zielen') {
+      if (press?.setting) {                         // gedrückt halten + Hand heben/senken = Höhe
+        const dy = press.c.position.y - press.y, off = Math.sign(dy) * Math.max(0, Math.abs(dy) - .04);
+        if (off) setHeight(press.h + off * 1.5);
+      } else aim(1 - Math.exp(-dt * 14));
+    } else if (mode === 'steht') {
+      if (press && !press.carry && away(press.c) && !controllers.some(c => c.userData.held) && performance.now() - press.t > CFG.holdToMove * 1000) { press.carry = true; lift(); }
+      if (anchor) {
+        const ap = xf.getPose(anchor.anchorSpace, space);
+        if (ap) { const o = ap.transform.orientation; table.position.set(ap.transform.position.x, table.position.y, ap.transform.position.z); table.rotation.y = e1.setFromQuaternion(new THREE.Quaternion(o.x, o.y, o.z, o.w), 'YXZ').y; }
+      } else if (wantAnchor && xf.createAnchor) {
+        wantAnchor = false; const q = table.quaternion, token = session;
+        try { xf.createAnchor(new XRRigidTransform({ x: table.position.x, y: 0, z: table.position.z }, { x: q.x, y: q.y, z: q.z, w: q.w }), space)
+          .then(a => { if (mode === 'steht' && !wantAnchor && session === token) anchor = a; else a.delete?.(); }).catch(() => {}); } catch { /* ohne Anker weiter */ }
+      }
+    }
+    table.updateMatrixWorld(true);
+    readHands(xf, space, dt);
+    if (mode === 'steht') { stepHands(dt); stepBlade(dt); }
+    if (vp && mode === 'steht' && line.state === 'fertig') checkHead(headP, headQ, dt);
+    for (const c of controllers) c.userData.ray.visible = mode === 'zielen' && c === active && c.userData.src?.targetRayMode === 'tracked-pointer';
+  } else { orbit.update(); stepBlade(dt); }
+  say(session ? guideText() : '');
+  if (hint.visible) {
+    hint.position.set(0, height + .30, -D / 2 + .05).applyMatrix4(table.matrixWorld);
+    hint.lookAt(session ? headP : camera.position);
+  }
+  stepPieces(dt); stepPours(dt); stepLine(dt); stepCloud(dt, time / 1000);
+  mirror.updateWorldMatrix(true, false); mirrorMat.uniforms.inv.value.copy(mirror.matrixWorld).invert();
+  cloudMat.uniforms.vh.value = renderer.getDrawingBufferSize(size).y;
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(frame);
+
+/* ───────────── Start ───────────── */
+const NEED = { requiredFeatures: ['local-floor'], optionalFeatures: ['anchors', 'hand-tracking'] };
+async function startAR() {
+  unlockAudio(); $('ar').disabled = true;
+  try {
+    const s = await navigator.xr.requestSession('immersive-ar', NEED);
+    s.addEventListener('end', () => {
+      session = null; mode = 'vorschau'; press = null; anchor = null; active = null; yawExtra = 0; handMask.count = 0;
+      for (const c of controllers) { letGo(c); c.userData.ray.visible = c.userData.dot.visible = false; c.userData.tipL = null; }
+      table.position.set(0, 0, 0); table.rotation.set(0, 0, 0); setHeight(CFG.tableH);
+      $('ui').hidden = false; $('ui').style.display = ''; $('ar').disabled = false;
+      camera.fov = 50; camera.scale.set(1, 1, 1); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); previewCamera();
+    });
+    await renderer.xr.setSession(s);
+    session = s; mode = 'zielen'; $('ui').style.display = 'none';
+    demo = 0; restart(); label();
+  } catch (e) {
+    $('ar').disabled = false; $('msg').textContent = 'AR konnte nicht starten: ' + (e.message || e);
+  }
+}
+$('ar').addEventListener('click', startAR);
+/* Vorschau ohne Brille: der Ablauf in vier Schritten */
+let demo = 0;
+const label = () => $('blow').textContent = 'Vorschau: ' + ['Klumpen zerreißen', 'Linie formen', 'pusten', 'neue Klumpen'][demo];
+$('blow').addEventListener('click', () => {
+  unlockAudio();
+  if (demo === 0) {
+    const q = pieces[0]; for (const p of breakPiece(q, new THREE.Vector3(1, .1, .3), q.pos.clone())) p.pos.x += p === pieces.at(-1) ? .05 : -.05;
+    while (pieces.some(p => p.r < .032)) breakPiece(pieces.find(p => p.r < .032), new THREE.Vector3(1, 0, 0), new THREE.Vector3(.2, .05, .1));
+    for (let i = 0; i < 9; i++) deposit(-.12 + rnd() * .3, .12 + rnd() * .14, 9e-7, .016);
+  } else if (demo === 1) { H.fill(0); pours.length = 0; for (let i = 0; i <= 120; i++) deposit(-.14 + i * .0025, .18 + i * .0002, 4.5e-8, .003); }
+  else if (demo === 2) { if (line.state !== 'fertig') return; startBlow(new THREE.Vector3(-.16, .1, .3)); }
+  else { if (line.state !== 'weg') return; restart(); }
+  demo = (demo + 1) % 4; label();
+});
+label();
+
+const ok = await navigator.xr?.isSessionSupported?.('immersive-ar').catch(() => false);
+$('ar').disabled = !ok;
+$('msg').textContent = ok
+  ? 'Klumpen mit beiden Händen zerreißen, das Mehl mit der Klinge zu einer geraden Linie schieben, ab 90 % mit schrägem Kopf wegpusten. Der Tisch ist nicht echt: bitte nicht aufstützen.'
+  : 'Hier läuft nur die Vorschau zum Drehen. Für AR diese Seite über https im Browser der Quest öffnen.';
+if (location.hash === '#test') window.app = { THREE, scene, camera, table, top, line, fit, pieces, blade, H, renderer, orbit, controllers, sweep, relax, deposit, measure, touch, frame, get mode() { return mode; }, get height() { return height; }, get anchor() { return anchor; } };
+</script>
+</body>
+</html>
