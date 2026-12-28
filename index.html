@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Spiegeltisch AR</title>
+<title>Der reiche Bäcker AR</title>
 <style>
   :root{color-scheme:dark}
   *{box-sizing:border-box}
@@ -32,7 +32,7 @@
 </head>
 <body>
 <div id="ui">
-  <h1>Spiegeltisch AR</h1>
+  <h1>Der reiche Bäcker</h1>
   <p id="msg">Wird geladen …</p>
   <div class="row">
     <button class="main" id="ar" disabled>AR starten</button>
@@ -45,6 +45,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import RAPIER from 'rapier';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -56,8 +57,14 @@ const CFG = {
   fluff: 1.25,                     // aufgelockertes Mehl braucht etwas mehr Platz als gepresstes
   hitSpeed: 0.8,                   // ab dieser Geschwindigkeit (m/s) zählt ein Hammerschlag
   openCut: 0.16,                   // Schnittlänge (m), ab der ein Paket ganz offen ist
+  handful: 4.5e-5,                 // eine Handvoll Mehl (m³, hier 45 ml)
+  handBlow: 0.24,                  // Abstand Mund → Hand, ab dem aus der Hand gepustet wird
+  skin: 0xc48a68,                  // Hautfarbe der Controller-Hände
+  body: true,                      // Oberkörper mit Goldkette anzeigen
+  // Spielmodus: Startpuls, Ruhepuls (darunter ist Schluss), Warnung, Maximum, Abfall pro Sekunde, Zuwachs je Linie, Steigerung je Linie
+  pulse: { start: 120, rest: 60, warn: 78, max: 180, drop: 0.6, gain: [35, 55], harder: 0.07 },
   respawn: 5,                      // Heruntergefallenes kommt nach so vielen Sekunden zurück
-  zone: { x: 0, z: 0.26, fw: 0.17, fd: 0.075, len: 0.20, half: 0.013 },   // Zielfeld und Streifen für die Linie
+  zone: { x: 0, z: 0.28, fw: 0.115, fd: 0.045, len: 0.16, half: 0.011 },   // Zielfeld und Streifen für die Linie
   goal: 0.90,                      // ab hier darf gepustet werden
   blowDistance: 0.24,              // Abstand Mund → Linie, ab dem gepustet wird
   blowTilt: 12,                    // so schräg muss der Kopf seitlich geneigt sein
@@ -293,7 +300,7 @@ const line = { state: 'bauen', sent: false };
 const bladeMat = new THREE.MeshStandardMaterial({ color: 0xc3c8ce, metalness: 1, roughness: .28, envMapIntensity: 2.6 }), honedMat = new THREE.MeshStandardMaterial({ color: 0xf1f4f7, metalness: 1, roughness: .12, envMapIntensity: 4, side: THREE.DoubleSide });
 let dwell = 0;
 function startBlow(m) {                                                // m = Mund im Tischsystem
-  const from = THREE.MathUtils.clamp(m.x, ZONE.x - ZONE.len / 2, ZONE.x + ZONE.len / 2); line.state = 'pusten'; line.sent = false; job.blow = { from, speed: CFG.blowSpeed };
+  const from = THREE.MathUtils.clamp(m.x, ZONE.x - ZONE.len / 2, ZONE.x + ZONE.len / 2); line.state = 'pusten'; line.sent = false; line.quality = fit.score; job.blow = { from, speed: CFG.blowSpeed };
   blowDir.set(from - m.x, 0, ZONE.z - m.z); if (blowDir.length() < .04) blowDir.set(0, 0, -1);   // Mund direkt darüber: vom Benutzer weg
   blowDir.normalize().transformDirection(top.matrixWorld); whoosh(); for (const c of controllers) pulse(c, .35, 250);
 }
@@ -311,15 +318,18 @@ function stepLine(dt) {
   else if (line.state === 'fertig' && fit.score < CFG.goal - .05) line.state = 'bauen';
   sendPowder(dt);
 }
-function restart() { job = newJob(); job.reset = true; pours.length = 0; fit.score = fit.vol = fit.total = 0; line.state = 'bauen'; resetLumps(); }
+function restart() { job = newJob(); blobs.length = 0; for (const c of controllers) c.userData.pile = null; job.reset = true; pours.length = 0; fit.score = fit.vol = fit.total = 0; line.state = 'bauen'; resetLumps(); }
 function guideText() {
+  if (mode === 'menu') return '';
   if (mode === 'zielen') return press?.carry ? 'Loslassen: Tisch abstellen' : 'Auf den Boden zielen und klicken\nHalten + Hand heben: Tischhöhe';
   if (line.state === 'pusten') return '';
+  if (controllers.some(c => c.userData.pile?.v > 5e-6 && !c.userData.pile.closed)) return 'Hand zum Mund: wegpusten\nSchwung holen: werfen · kippen: rieseln';
+  if (line.state === 'weg' && game.on) return 'Weg! Schnell die nächste Linie legen';
   if (line.state === 'weg') return 'Weg! Nächste Linie legen, oder\nneben den Tisch klicken: alles neu';
   if (line.state === 'fertig') return `Linie: ${Math.floor(fit.score * 100)} % · geschafft!\nKopf schräg nah dran: wegpusten`;
   if (fit.total < 3e-6) return 'Pakete mit dem Messer aufschneiden und schütteln\nBlöcke mit Hammer oder Händen zerkleinern';
-  if (fit.vol < 2e-6) return 'Mehl mit Klinge oder Teigkarte\nins goldene Feld schieben';
-  const tip = fit.vol > 5e-5 ? 'zu viel Mehl: Rest aus dem Feld schieben' : fit.cover < fit.clean ? 'Streifen lückenlos füllen' : 'Mehl in den Streifen zusammenschieben';
+  if (fit.vol < 2e-6) return 'Mehl mit Teigkarte, Klinge oder Händen\nins goldene Feld schieben';
+  const tip = fit.vol > 3.2e-5 ? 'zu viel Mehl: Rest aus dem Feld schieben' : fit.cover < fit.clean ? 'Streifen lückenlos füllen' : 'Mehl in den Streifen zusammenschieben';
   return `Linie: ${Math.min(89, Math.floor(fit.score * 100))} % von 90 %\n${tip}`;
 }
 
@@ -353,14 +363,17 @@ const controllers = [0, 1].map(i => {
   c.addEventListener('connected', e => { c.userData.src = e.data; if (!active || e.data.handedness === 'right') active = c; });
   c.addEventListener('disconnected', () => { letGo(c); if (press?.c === c) release(); c.userData.src = null; c.userData.tipL = null; if (active === c) active = controllers.find(o => o.userData.src) || null; });
   c.addEventListener('selectstart', () => {
-    if (c.userData.held || (mode === 'steht' && grab(c, 'select'))) return;
+    c.userData.pinching = true; if (mode === 'menu') { clickMenu(c); return; } if (c.userData.held || (mode === 'steht' && (grab(c, 'select') || scoop(c, 'tips', 'select')))) return;
     if (press) return; active = c;
     press = { c, t: performance.now(), y: c.position.y, h: height, carry: false };
     if (mode === 'zielen') { aim(1); press.setting = true; }
   });
-  c.addEventListener('selectend', () => { if (c.userData.held) { if (c.userData.button === 'select') letGo(c); return; } if (press?.c === c) release(); });
-  c.addEventListener('squeezestart', () => { if (c.userData.held || (mode === 'steht' && grab(c, 'squeeze'))) return; if (press || !away(c) || mode !== 'steht') return; active = c; press = { c, carry: true }; lift(); });
-  c.addEventListener('squeezeend', () => { if (c.userData.held) { if (c.userData.button === 'squeeze') letGo(c); return; } if (press?.c === c) release(); });
+  c.addEventListener('selectend', () => { const u = c.userData; u.pinching = false;
+    if (u.fist && u.held && u.button === 'select') { u.button = 'fist'; return; }   // Faust hält weiter fest
+    if (u.fist && u.pile?.by === 'select') { u.pile.by = 'fist'; return; }
+    openHand(c, 'select'); if (u.held) { if (u.button === 'select') letGo(c); return; } if (press?.c === c) release(); });
+  c.addEventListener('squeezestart', () => { if (c.userData.held || (mode === 'steht' && (grab(c, 'squeeze') || scoop(c, 'palm', 'squeeze')))) return; if (press || !away(c) || mode !== 'steht') return; active = c; press = { c, carry: true }; lift(); });
+  c.addEventListener('squeezeend', () => { openHand(c, 'squeeze'); if (c.userData.held) { if (c.userData.button === 'squeeze') letGo(c); return; } if (press?.c === c) release(); });
   return c;
 });
 function lift() { mode = 'zielen'; anchor?.delete?.(); anchor = null; }
@@ -368,9 +381,10 @@ function lift() { mode = 'zielen'; anchor?.delete?.(); anchor = null; }
 const away = c => { const t = c.userData.tipL; return !t || !onTable(t.x, t.z, .1) || t.y > .35; };
 function release() {
   const p = press; press = null;
-  if (p.setting || p.carry) setDown(); else if (mode === 'steht' && line.state === 'weg' && away(p.c)) restart();
+  if (p.setting || p.carry) setDown(); else if (mode === 'steht' && line.state === 'weg' && !game.on && away(p.c)) restart();
 }
 function setDown() {
+  placed = true;
   mode = 'steht'; wantAnchor = true; stickHeight = height; dwell = 0;
 }
 /** Tisch dorthin bewegen, wo der Strahl den Boden trifft. */
@@ -637,6 +651,26 @@ function powderSim(C) {
       const px = (i - ci) * CELL, pz = (j - cj) * CELL, d = Math.hypot(px, pz); if (d > r) continue; const c = j * GX + i, q = H[c] * k * (1 - d / r * .6); if (q < 1e-6) continue;
       const a = d > 1e-5 ? Math.atan2(pz, px) + (R() - .5) * .5 : R() * 6.28, o = r * (1 + R() * .5); H[c] -= q; splat(x + Math.cos(a) * o, z + Math.sin(a) * o, q); if (R() < .3 && ev.length < 240) ev.push(x + px, z + pz, Math.cos(a) * .3, Math.sin(a) * .3, 1); } dirty = true;
   }
+  /** Fingerglied (Kugel) von a nach b durch das Mehl ziehen: schiebt nach vorn, ohne Bewegung drückt es zur Seite. */
+  function press([x0, z0, y0, x1, z1, y1, r]) {
+    const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz); if (L > .35) { x0 = x1; z0 = z1; }
+    const st = L > .35 ? 1 : Math.max(1, Math.min(28, Math.ceil(L / (CELL * .8)))), go = L > CELL * .12 && L <= .35, mx = go ? dx / L : 0, mz = go ? dz / L : 0, m = Math.ceil(r / CELL);
+    for (let s = 1; s <= st; s++) {
+      const f = s / st, x = x0 + (x1 - x0) * f, z = z0 + (z1 - z0) * f, y = y0 + (y1 - y0) * f, ci = Math.floor((x - X0) / CELL), cj = Math.floor((z - Z0) / CELL);
+      for (let j = Math.max(2, cj - m); j <= Math.min(GZ - 3, cj + m); j++) for (let i = Math.max(2, ci - m); i <= Math.min(GX - 3, ci + m); i++) {
+        const px = X0 + (i + .5) * CELL - x, pz = Z0 + (j + .5) * CELL - z, d2 = px * px + pz * pz; if (d2 > r * r) continue;
+        const k = j * GX + i, low = Math.max(0, y - Math.sqrt(r * r - d2)), q = H[k] - low; if (q < 2e-5) continue; let tx, tz;
+        if (go) { const lat = px * -mz + pz * mx, a = Math.sqrt(Math.max(0, r * r - lat * lat)) + CELL * 1.1, w = 1 + .25 * R(); tx = mx * a - mz * lat * w; tz = mz * a + mx * lat * w; }
+        else { const d = Math.sqrt(d2), a = d > 1e-5 ? Math.atan2(pz, px) : R() * 6.28; tx = Math.cos(a) * (r + CELL * 1.1); tz = Math.sin(a) * (r + CELL * 1.1); }
+        H[k] -= q; splat(x + tx, z + tz, q); wake(i, j); if (low < .001) F[k] = Math.min(F[k], 70 + R() * 90); if (go && q > 5e-4 && R() < .012 && ev.length < 240) ev.push(x + tx, z + tz, dx * .6, dz * .6, 1);
+      }
+    } dirty = true;
+  }
+  function take([id, x, z, r, max]) {                                  // eine Portion Mehl aus dem Haufen nehmen
+    const m = Math.ceil(r / CELL), ci = Math.floor((x - X0) / CELL), cj = Math.floor((z - Z0) / CELL), A = CELL * CELL; let sum = 0; const c = [];
+    for (let j = Math.max(2, cj - m); j <= Math.min(GZ - 3, cj + m); j++) for (let i = Math.max(2, ci - m); i <= Math.min(GX - 3, ci + m); i++) { const d = Math.hypot(i - ci, j - cj) * CELL; if (d <= r) { const k = j * GX + i, w = 1 - .6 * (d / r) ** 2; if (H[k] > 0) { c.push(k, w); sum += H[k] * w * A; } } }
+    const f = sum > 0 ? Math.min(1, max / sum) : 0; let got = 0; for (let n = 0; n < c.length; n += 2) { const q = H[c[n]] * c[n + 1] * f; H[c[n]] -= q; got += q * A; } if (got > 0) { wakeRect(x, z, r + .01); dirty = true; } return [id, got];
+  }
   const fz = zone, inField = (x, z) => Math.abs(x - fz.x) < fz.fw && Math.abs(z - fz.z) < fz.fd;
   let blow = null;
   function blowStep(dt) {
@@ -654,13 +688,13 @@ function powderSim(C) {
     for (let j = 1; j < GZ - 1; j++) { const z = Z0 + (j + .5) * CELL; if (Math.abs(z - fz.z) > fz.fd) continue;
       for (let i = 1; i < GX - 1; i++) { const x = X0 + (i + .5) * CELL, h = H[j * GX + i]; if (h < .00025 || !inField(x, z)) continue; all += h;
         const u = x - fz.x + fz.len / 2; if (u >= -.006 && u < fz.len + .006 && Math.abs(z - fz.z) <= fz.half) { inside += h; b[Math.max(0, Math.min(n - 1, Math.floor(u / .005)))] += h; } } }
-    const A = CELL * CELL; let cover = 0; for (let i = 0; i < n; i++) cover += Math.min(1, b[i] * A / 9e-8) / n;
+    const A = CELL * CELL; let cover = 0; for (let i = 0; i < n; i++) cover += Math.min(1, b[i] * A / 4.5e-8) / n;
     const clean = all > 0 ? inside / all : 0; return { score: cover * clean, cover, clean, vol: all * A, total: total * A, lost: lost * A };
   }
   const f32 = new Float32Array(1), i32 = new Int32Array(f32.buffer);
   function half(v) { f32[0] = v; const x = i32[0], e = ((x >> 23) & 255) - 112; return e <= 0 ? 0 : (e << 10) | ((x >> 13) & 1023); }
   return {
-    H, F, relax, blade, pour, thump, measure, clearWall, rim,
+    H, F, relax, press, take, blade, pour, thump, measure, clearWall, rim,
     step(m) {
       ev = [];
       if (m.reset) { H.fill(0); F.fill(0); moving.fill(0); act.fill(0); blow = null; lost = 0; dirty = true; }
@@ -668,11 +702,13 @@ function powderSim(C) {
       for (const p of m.pours || []) pour(p[0], p[1], p[2], p[3]);
       for (const t of m.thumps || []) thump(t[0], t[1], t[2], t[3]);
       clearWall(); for (const b of m.blade || []) blade(b.a, b.b, b.b0, b.b1, b.BL, b.BH);
+      for (const p of m.press || []) press(p);
+      const took = (m.takes || []).map(take);
       if (m.blow) blow = { front: 0, from: m.blow.from, speed: m.blow.speed };
       if (blow) blowStep(m.dt);
       const t0 = performance.now(); let n = 0; let idle = 0; while (n++ < 14 && idle < 2 && performance.now() - t0 < 6) idle = relax() ? 0 : idle + 1;
       rim();
-      const out = { ev, blowing: !!blow, busy: idle < 2 };
+      const out = { ev, took, blowing: !!blow, busy: idle < 2 };
       if (dirty) {
         dirty = false; const h = m.h || new Uint16Array(N), s = m.s || new Uint8Array(N * 2);
         for (let k = 0; k < N; k++) { const v = H[k]; h[k] = v > 0 ? half(v * 1000) : 0; if (v > .0002 && F[k] < 190) F[k] = 190; s[k * 2] = (S[k] * 255) & 255; s[k * 2 + 1] = F[k]; }
@@ -686,13 +722,13 @@ const simWorker = new Worker(URL.createObjectURL(new Blob([`const S=(${powderSim
 const hTex = new THREE.DataTexture(new Uint16Array(GX * GZ), GX, GZ, THREE.RedFormat, THREE.HalfFloatType), sTex = new THREE.DataTexture(new Uint8Array(GX * GZ * 2), GX, GZ, THREE.RGFormat, THREE.UnsignedByteType);
 for (const t of [hTex, sTex]) { t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; }
 const fit = { score: 0, cover: 0, clean: 0, vol: 0, total: 0, lost: 0 };
-const newJob = () => ({ dt: 0, pours: [], thumps: [], blade: [] });
+const newJob = () => ({ dt: 0, pours: [], thumps: [], blade: [], press: [], takes: [] });
 let job = newJob(), waiting = false, spareH = null, spareS = null, events = null;
 const hAt = (x, z) => { const i = Math.floor((x - X0) / CELL), j = Math.floor((z - Z0) / CELL); return i < 0 || j < 0 || i >= GX || j >= GZ ? 0 : THREE.DataUtils.fromHalfFloat(hTex.image.data[j * GX + i]) / 1000; };
 simWorker.onmessage = ({ data: o }) => {
-  waiting = false; events = o.ev;
+  waiting = false; events = o.ev; if (o.took.length) took(o.took);
   if (o.h) { spareH = hTex.image.data; spareS = sTex.image.data; hTex.image.data = o.h; sTex.image.data = o.s; hTex.needsUpdate = sTex.needsUpdate = true; Object.assign(fit, o.fit); fit.busy = o.busy; } else fit.busy = false;
-  if (line.state === 'pusten' && line.sent && !o.blowing) line.state = 'weg';
+  if (line.state === 'pusten' && line.sent && !o.blowing) { line.state = 'weg'; onBlown(); }
   if (o.blowing) line.sent = true;
 };
 simWorker.onerror = e => console.error('Mehl-Simulation:', e.message);
@@ -999,6 +1035,7 @@ function hold(it, c) {
   else it.offP = it.pos.clone().sub(a.userData.tipL).applyQuaternion(inv);
 }
 function grab(c, button) {
+  if (ringBell(c.userData.tipL || vR.set(0, 9, 0))) return true;
   const o = reach(c); if (!o) return false; c.userData.button = button; pulse(c, .3, 30);
   if (tools.includes(o)) { o.holder = c; c.userData.held = o; o.last = null; o.yaw0 = yawOf(c.userData.quatL); o.yaw = 0; } else hold(o, c); return true;
 }
@@ -1009,7 +1046,7 @@ function letGo(c) {
   settleShape(o); o.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); for (const k of o.cols) k.setSensor(false);
   o.body.setLinvel(c.userData.velL.clone().clampLength(0, 6), true); o.body.setAngvel(V((Math.random() - .5) * 3, (Math.random() - .5) * 3, (Math.random() - .5) * 3).multiplyScalar(Math.min(1, c.userData.velL.length())), true);
 }
-const axis = V(0, 0, 0), AKQ = Q(0, Math.PI / 2, 0), wantQ = new THREE.Quaternion(), wantP = V(0, 0, 0);
+const axis = V(0, 0, 0), AKQ = Q(0, Math.PI / 2, 0), AKH = Q(Math.PI / -2, 0, 0), wantQ = new THREE.Quaternion(), wantP = V(0, 0, 0);
 function stepHands(dt) {
   for (const c of controllers) if (c.userData.tipL && !c.userData.held) { const o = reach(c); if (o && !tools.includes(o)) o.hot = true; }
   for (const it of items.slice()) {
@@ -1022,7 +1059,7 @@ function stepHands(dt) {
     } else {
       it.pos.copy(it.offP).applyQuaternion(u.quatL).add(u.tipL);
       if (it.ak || it.hammer || it.knife) {                                        // liegt nach dem Greifen richtig in der Hand
-        it.snap = Math.min(1, it.snap + dt * 7); if (it.ak) { wantQ.copy(u.rayL).multiply(AKQ); wantP.set(.012, .045, 0).applyQuaternion(wantQ).add(u.tipL); } else { wantQ.copy(u.quatL); wantP.set(0, 0, it.knife ? 0 : -.055).applyQuaternion(wantQ).add(u.tipL); }
+        it.snap = Math.min(1, it.snap + dt * 7); if (it.ak) { wantQ.copy(u.src?.hand ? u.toolL : u.rayL); if (u.src?.hand) wantQ.multiply(AKH); wantQ.multiply(AKQ); wantP.set(.02, .055, 0).applyQuaternion(wantQ).add(u.rodL); } else { wantQ.copy(u.toolL); wantP.set(0, 0, it.knife ? -.004 : -.05).applyQuaternion(wantQ).add(u.rodL); }
         it.quat.slerp(wantQ, it.snap); it.pos.lerp(wantP, it.snap);
       }
       if (it.lump && onTable(it.pos.x, it.pos.z) && it.pos.y > -.1) it.pos.y = Math.max(it.pos.y, it.r * .55);
@@ -1030,43 +1067,306 @@ function stepHands(dt) {
   }
 }
 
-/* Echte Hände bleiben vor dem Tisch sichtbar: unsichtbare Kugeln entlang der Finger schneiden das Bild frei. */
-const BONES = [];
-for (const f of ['thumb', 'index-finger', 'middle-finger', 'ring-finger', 'pinky-finger']) {
-  const j = ['metacarpal', 'phalanx-proximal', ...(f === 'thumb' ? [] : ['phalanx-intermediate']), 'phalanx-distal', 'tip'].map(n => f + '-' + n);
-  BONES.push(['wrist', j[0]]); for (let i = 1; i < j.length; i++) BONES.push([j[i - 1], j[i]]);
-}
-const handMask = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ colorWrite: false }), BONES.length * 4 * 2);
+/* ───────────── Hände ─────────────
+   Handtracking: die echten Hände bleiben vor dem Tisch sichtbar (unsichtbare Kugeln schneiden das Bild frei).
+   Controller: ein Handmodell, dessen Finger dem Trigger und der Grifftaste folgen. Beide liefern dieselben 25 Gelenke. */
+const FINGERS = ['index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'], CHAIN = { thumb: ['metacarpal', 'phalanx-proximal', 'phalanx-distal', 'tip'].map(n => 'thumb-' + n) };
+for (const f of FINGERS) CHAIN[f] = ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'].map(n => f + '-' + n);
+const JOINTS = ['wrist', ...Object.values(CHAIN).flat()], BONES = [];
+for (const ch of Object.values(CHAIN)) { BONES.push(['wrist', ch[0]]); for (let i = 1; i < ch.length; i++) BONES.push([ch[i - 1], ch[i]]); }
+const RAD = n => n === 'wrist' ? .02 : /tip/.test(n) ? .0065 : /distal/.test(n) ? .0078 : /intermediate/.test(n) ? .0088 : /proximal/.test(n) ? .0105 : .014;
+const NM = BONES.length * 4, handMask = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ colorWrite: false }), NM * 2);
 handMask.renderOrder = 0; handMask.frustumCulled = false; handMask.count = 0; scene.add(handMask);
-const hm = new THREE.Matrix4();
-/** Greifpunkt und Handdrehung je Hand/Controller bestimmen. */
+const hm = new THREE.Matrix4(), SPECK = `float hq(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
+  float nq(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(hq(i),hq(i+vec3(1,0,0)),f.x),mix(hq(i+vec3(0,1,0)),hq(i+vec3(1,1,0)),f.x),f.y),mix(mix(hq(i+vec3(0,0,1)),hq(i+vec3(1,0,1)),f.x),mix(hq(i+vec3(0,1,1)),hq(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
+/** Mehlspuren auf der Haut: je Hand ein Wert von 0 (sauber) bis 1 (weiß). */
+function dustyMaterial(mat, amount, onSkin) {
+  mat.onBeforeCompile = s => {
+    s.uniforms.dustA = amount;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', onSkin ? '#include <begin_vertex>\nvO=position*420.;' : '#include <begin_vertex>\nvO=position*3.6+float(gl_InstanceID)*7.31;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vO; uniform float dustA; ${SPECK}`)
+      .replace('#include <map_fragment>', onSkin ? `#include <map_fragment>\nfloat fl=smoothstep(1.02-dustA*.95,1.25-dustA*.95,nq(vO*.22)*.62+nq(vO)*.42); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.95,.93,.89),fl*.92);`
+        : `#include <map_fragment>\nif(nq(vO)*.5+nq(vO*2.7)*.5<1.02-dustA*.62) discard;`);
+  };
+  mat.customProgramCacheKey = () => 'dust' + onSkin; return mat;
+}
+const skin = [], gltf = new GLTFLoader();
+for (const side of ['left', 'right']) {
+  const h = skin[side] = { dust: { value: 0 }, root: new THREE.Group(), rest: null, bones: {} }; h.root.visible = false; scene.add(h.root);
+  h.speck = new THREE.InstancedMesh(handMask.geometry, dustyMaterial(new THREE.MeshStandardMaterial({ color: 0xf4efe5, roughness: 1 }), h.dust, false), NM); h.speck.count = 0; h.speck.frustumCulled = false; h.speck.renderOrder = DRAW; scene.add(h.speck);
+  gltf.load(`https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.20/dist/profiles/generic-hand/${side}.glb`, g => {
+    h.root.add(g.scene); h.rest = {};
+    g.scene.traverse(o => { if (o.isSkinnedMesh) { o.frustumCulled = false; o.renderOrder = DRAW; o.material = dustyMaterial(new THREE.MeshStandardMaterial({ color: CFG.skin, roughness: .58, envMapIntensity: 1.1 }), h.dust, true); } });
+    for (const n of JOINTS) { const b = g.scene.getObjectByName(n); h.bones[n] = b; h.rest[n] = { p: b.position.clone(), q: b.quaternion.clone() }; }
+  }, undefined, e => console.warn('Handmodell nicht geladen', e));
+}
+const BEND = { thumb: [[.12, .3, .35], [.3, .55, .65]], 'index-finger': [[.12, .22, .14], [1.05, 1.5, .95]], other: [[.16, .26, .16], [1.15, 1.6, 1.0]] }, bq = new THREE.Quaternion(), bx = V(0, 0, 0);
+/** Finger des Handmodells beugen. curl: 0 = offen, 1 = Faust. */
+function poseHand(h, idx, fist) {
+  const J = {}; for (const n of JOINTS) J[n] = { p: h.rest[n].p.clone(), q: h.rest[n].q.clone() };
+  for (const [f, ch] of Object.entries(CHAIN)) {
+    const [lo, hi] = BEND[f] || BEND.other, c = f === 'index-finger' ? Math.max(idx, fist) : f === 'thumb' ? Math.max(idx * .8, fist) : fist, first = f === 'thumb' ? 0 : 1;
+    for (let k = 0; k < 3; k++) { const a = J[ch[first + k]]; bq.setFromAxisAngle(bx.set(1, 0, 0).applyQuaternion(a.q), -mix(lo[k], hi[k], c)); for (let m = first + k; m < ch.length; m++) { const b = J[ch[m]]; if (b !== a) b.p.sub(a.p).applyQuaternion(bq).add(a.p); b.q.premultiply(bq); } }
+  }
+  for (const n of JOINTS) { h.bones[n].position.copy(J[n].p); h.bones[n].quaternion.copy(J[n].q); } return J;
+}
+const mb = new THREE.Matrix4(), ax = V(0, 0, 0), ay = V(0, 0, 0), az = V(0, 0, 0);
+/** Gelenke, Greifpunkt, Handfläche und Werkzeuggriff je Hand bestimmen (alles im Tischsystem). */
 function readHands(xf, space, dt) {
   topInv.copy(top.matrixWorld).invert(); topQ.setFromRotationMatrix(topInv); handMask.count = 0;
+  for (const side of ['left', 'right']) { skin[side].root.visible = false; skin[side].speck.count = 0; }
   for (const c of controllers) {
-    const u = c.userData, src = u.src; let ok = false; u.tip ??= new THREE.Vector3(); u.quat ??= new THREE.Quaternion(); if (src) u.rayL = topQ.clone().multiply(c.quaternion);
+    const u = c.userData, src = u.src, h = skin[src?.handedness], sg = src?.handedness === 'left' ? -1 : 1; let ok = false; u.tip ??= V(0, 0, 0); u.quat ??= new THREE.Quaternion(); if (src) u.rayL = topQ.clone().multiply(c.quaternion);
+    u.was = u.j; let j = null;
     if (src?.hand && xf.getJointPose) {
-      const J = {}, get = n => J[n] ??= (src.hand.get(n) && xf.getJointPose(src.hand.get(n), space)) || null, t = get('thumb-tip'), i = get('index-finger-tip'), w = get('wrist');
-      if (t && i && w) {
-        const a = t.transform.position, b = i.transform.position, o = w.transform.orientation;
-        u.tip.set((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); u.quat.set(o.x, o.y, o.z, o.w); ok = true;
-        for (const [m, n] of BONES) {
-          const A = get(m), B = get(n); if (!A || !B) continue; const p = A.transform.position, q = B.transform.position;
-          for (let s = 0; s < 4; s++) { const f = (s + .5) / 4, r = mix(A.radius || .01, B.radius || .008, f) * 1.08; hm.makeScale(r, r, r).setPosition(mix(p.x, q.x, f), mix(p.y, q.y, f), mix(p.z, q.z, f)); handMask.setMatrixAt(handMask.count++, hm); }
-        }
+      const J = {}; let all = true; for (const n of JOINTS) { const s = src.hand.get(n), p = s && xf.getJointPose(s, space); if (!p) { all = false; break; } J[n] = p; }
+      if (all) {
+        j = {}; for (const n of JOINTS) { const p = J[n].transform.position; const w = J[n].transform.orientation; j[n] = { p: V(p.x, p.y, p.z), q: new THREE.Quaternion(w.x, w.y, w.z, w.w), r: J[n].radius || RAD(n) }; }
+        const o = J.wrist.transform.orientation; u.quat.set(o.x, o.y, o.z, o.w); u.tip.addVectors(j['thumb-tip'].p, j['index-finger-tip'].p).multiplyScalar(.5); ok = true; let n = 0;
+        for (const [a, b] of BONES) for (let s = 0; s < 4; s++) { const f = (s + .5) / 4, r = mix(j[a].r, j[b].r, f) * 1.08; hm.makeScale(r, r, r).setPosition(vTmp.lerpVectors(j[a].p, j[b].p, f)); handMask.setMatrixAt(handMask.count++, hm); if (h) { hm.makeScale(r * 1.015, r * 1.015, r * 1.015).setPosition(vTmp); h.speck.setMatrixAt(n++, hm); } }
+        if (h) { h.speck.count = h.dust.value > .04 ? n : 0; h.speck.instanceMatrix.needsUpdate = true; }
       }
     } else if (src?.gripSpace) {
       const g = xf.getPose(src.gripSpace, space);
-      if (g) { const p = g.transform.position, o = g.transform.orientation; u.quat.set(o.x, o.y, o.z, o.w); u.tip.set(0, 0, -.05).applyQuaternion(u.quat).add(p); ok = true; }
+      if (g) {
+        const p = g.transform.position, o = g.transform.orientation; u.quat.set(o.x, o.y, o.z, o.w); u.grip = V(p.x, p.y, p.z); u.tip.set(-.012 * sg, -.068, -.036).applyQuaternion(u.quat).add(u.grip); ok = true;
+        if (h?.rest) {
+          const b = src.gamepad?.buttons, k = 1 - Math.exp(-dt * 22), tool = u.held && (u.held.ak || u.held.hammer || u.held.knife), hold = u.held ? (tool ? .82 : tools.includes(u.held) ? .5 : .42) : 0;
+          u.ci = mix(u.ci || 0, u.held ? hold : (b?.[0]?.value || 0) * .5, k); u.cf = mix(u.cf || 0, u.held ? hold : (b?.[1]?.value || 0) * (u.pile ? .72 : .95), k);
+          const J = poseHand(h, u.ci, u.cf); h.root.visible = true; h.root.position.copy(u.grip); h.root.quaternion.copy(u.quat);
+          j = {}; for (const n of JOINTS) j[n] = { p: J[n].p.applyQuaternion(u.quat).add(u.grip), q: J[n].q.premultiply(u.quat), r: RAD(n) };
+        }
+      }
     }
     if (ok) {
-      const n = u.tip.clone().applyMatrix4(topInv); u.velL ??= new THREE.Vector3();
+      const n = u.tip.clone().applyMatrix4(topInv); u.velL ??= V(0, 0, 0);
       if (u.tipL && dt > 0) u.velL.lerp(vTmp.subVectors(n, u.tipL).divideScalar(dt), .35);
       u.tipL = n; u.quatL = topQ.clone().multiply(u.quat);
-    } else if (!u.held) u.tipL = null;                                 // beim Halten kurz verlorene Hand: Position behalten
-    u.dot.visible = !!u.tipL && !src?.hand && mode === 'steht'; u.dot.position.copy(u.tip);
+      if (j) {
+        u.jw = {}; for (const k of JOINTS) { u.jw[k] = { p: j[k].p.clone(), q: j[k].q, r: j[k].r }; j[k].p.applyMatrix4(topInv); }
+        const a = j['index-finger-phalanx-proximal'].p, b = j['pinky-finger-phalanx-proximal'].p, m = j['middle-finger-phalanx-proximal'].p, w = j.wrist.p;
+        az.subVectors(b, a).normalize(); ay.subVectors(w, m); ay.addScaledVector(az, -ay.dot(az)).normalize(); ax.crossVectors(ay, az);           // Achsen wie beim Controller-Griff
+        u.toolL = new THREE.Quaternion().setFromRotationMatrix(mb.makeBasis(ax, ay, az)); u.palmN = ax.clone().multiplyScalar(-sg);
+        u.palmL = m.clone().lerp(w, .38).addScaledVector(u.palmN, .014);
+        if (src.hand) {
+          u.rodL = u.palmL.clone().addScaledVector(u.palmN, .016); const len = m.distanceTo(w); let d = 0; for (const f of FINGERS.slice(1)) d += j[f + '-tip'].p.distanceTo(u.palmL) / 3 / len; u.fist = u.fist ? d < .86 : d < .66;
+        } else { u.fist = false; u.toolL = u.quatL.clone(); u.rodL = u.grip.clone().applyMatrix4(topInv); }
+      }
+      u.toolL ??= u.quatL; u.rodL ??= u.tipL;
+    } else if (!u.held) { u.tipL = null; u.palmL = null; }             // beim Halten kurz verlorene Hand: Position behalten
+    if (!j) u.jw = null; if (src) wearRings(u, src.handedness);
+    u.j = j; u.dot.visible = !!u.tipL && !src?.hand && !h?.rest && mode === 'steht'; u.dot.position.copy(u.tip);
+    if (src?.hand && mode === 'steht' && ok) {                         // Faust greift und hält auch ohne exakten Fingerschluss
+      if (u.fist && !u.fistWas && !u.held && !(grab(c, 'fist'))) scoop(c, 'palm', 'fist');
+      if (!u.fist && u.fistWas && !u.pinching) { if (u.held && u.button === 'fist') letGo(c); if (u.pile?.by === 'fist') u.pile.closed = false; }
+      u.fistWas = u.fist;
+    }
   }
   handMask.instanceMatrix.needsUpdate = true;
 }
+
+/* ───────────── Mehl in der Hand: verdrängen, aufnehmen, werfen, pusten ───────────── */
+const moundGeo = (() => { const g = mergeVertices(new THREE.IcosahedronGeometry(1, 12).deleteAttribute('normal').deleteAttribute('uv'), 1e-5), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + noise(x * 2.4, y * 2.4, z * 2.4) * .12 + noise(x * 9, y * 9, z * 9) * .05 + noise(x * 22, y * 22, z * 22) * .025; p.setXYZ(i, x * k, y > 0 ? y * k * .62 : y * .22, z * k); } g.computeVertexNormals(); return g; })();
+const moundMat = new THREE.MeshStandardMaterial({ color: 0xf2ede2, roughness: 1 });
+for (const c of controllers) { const m = new THREE.Mesh(moundGeo, moundMat); m.renderOrder = DRAW; m.visible = false; m.frustumCulled = false; real.add(m); c.userData.mound = m; }
+const deepest = (p, r) => Math.max(hAt(p.x, p.z), hAt(p.x + r, p.z), hAt(p.x - r, p.z), hAt(p.x, p.z + r), hAt(p.x, p.z - r));
+/** Mehl greifen: Fingerspitzen nehmen eine Prise, die Faust eine Handvoll. */
+function scoop(c, how, by) {
+  const u = c.userData, at = how === 'palm' ? u.palmL || u.tipL : u.tipL; if (!at || !onTable(at.x, at.z)) return false;
+  const h = deepest(at, how === 'palm' ? .03 : .01); if (h < .0015 || at.y > h + (how === 'palm' ? .055 : .02)) return false;
+  u.pile ??= { v: 0 }; Object.assign(u.pile, { how, by, closed: true, ask: true, t: 0 });
+  job.takes.push([controllers.indexOf(c), at.x, at.z, how === 'palm' ? .036 : .013, Math.max(0, (how === 'palm' ? CFG.handful : 6e-6) - u.pile.v)]); pulse(c, .35, 40); return true;
+}
+function took(list) {
+  for (const [i, v] of list) { const u = controllers[i].userData; if (v > 0) { u.pile ??= { v: 0, how: 'palm', closed: false, t: 0 }; u.pile.v += v; } if (u.pile) u.pile.ask = false; const h = skin[u.src?.handedness]; if (h && v > 1e-6) h.dust.value = Math.min(.8, h.dust.value + .15); }
+}
+const openHand = (c, by) => { const p = c.userData.pile; if (p?.by === by) p.closed = false; };
+/* Fliegendes Mehl: jede Portion landet mit genau ihrem Volumen wieder auf dem Tisch */
+const BN = 90, blobs = [], blobMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), moundMat, BN); blobMesh.frustumCulled = false; blobMesh.renderOrder = DRAW; blobMesh.count = 0; real.add(blobMesh);
+function emitV(pL, vL, s = 1) { emit(top.localToWorld(vTmp.copy(pL)), still, .12); const i = (P.next + PN - 1) % PN, k = i * 3; vTmp.copy(vL).applyQuaternion(table.quaternion); P.vel[k] = vTmp.x + (Math.random() - .5) * .25 * s; P.vel[k + 1] = vTmp.y + (Math.random() - .5) * .25 * s; P.vel[k + 2] = vTmp.z + (Math.random() - .5) * .25 * s; }
+function launch(v, pos, vel, spread = .012, cloudy = 1) {
+  const n = Math.min(26, Math.max(3, Math.ceil(v / 2e-6))), sp = vel.length(), wild = .08 + sp * .16;
+  for (let i = 0; i < n; i++) { if (blobs.length >= BN) { const b = blobs.shift(); land(b); } blobs.push({ p: pos.clone().add(V((Math.random() - .5) * spread * 2, (Math.random() - .3) * spread, (Math.random() - .5) * spread * 2)), v: vel.clone().multiplyScalar(.8 + Math.random() * .35).add(V((Math.random() - .5) * wild, (Math.random() - .5) * wild, (Math.random() - .5) * wild)), vol: v / n, t: 0, q: Q(Math.random() * 6, Math.random() * 6, 0) }); }
+  for (let i = 0; i < Math.min(160, 10 + v * 3e6) * cloudy; i++) emitV(vR.copy(pos).add(V((Math.random() - .5) * spread * 2, (Math.random() - .3) * spread, (Math.random() - .5) * spread * 2)), bx.copy(vel).multiplyScalar(.4 + Math.random() * .7), 1 + sp);
+}
+function land(b) {
+  const sp = b.v.length(); if (onTable(b.p.x, b.p.z, -.012)) job.pours.push([b.p.x, b.p.z, b.vol, .007 + Math.min(.02, sp * .005)]);
+  b.p.y = Math.max(b.p.y, -height + .003) + .003; for (let i = 0; i < 3 + sp * 2; i++) emitV(b.p, bx.set((Math.random() - .5) * sp * .5, .1 + Math.random() * .2, (Math.random() - .5) * sp * .5));
+}
+function stepBlobs(dt) {
+  for (let i = blobs.length - 1; i >= 0; i--) {
+    const b = blobs[i]; b.t += dt; b.v.y -= 9.81 * dt; b.v.multiplyScalar(Math.exp(-dt * .9)); b.p.addScaledVector(b.v, dt); if (Math.random() < dt * 22) emitV(b.p, bx.copy(b.v).multiplyScalar(.35));
+    const g = onTable(b.p.x, b.p.z) && b.p.y > -.05 ? hAt(b.p.x, b.p.z) : -height; if (b.p.y <= g || b.t > 4) { land(b); blobs.splice(i, 1); }
+  }
+  blobMesh.count = blobs.length; blobs.forEach((b, i) => blobMesh.setMatrixAt(i, cm4.compose(b.p, b.q, cs.setScalar(Math.cbrt(b.vol) * .42)))); blobMesh.instanceMatrix.needsUpdate = true;
+}
+const mouthL = V(0, 0, 0), lookL = V(0, 0, 0), pileP = V(0, 0, 0), JN = JOINTS.filter(n => n !== 'wrist'); let palmsWas = 9;
+function stepPowderHands(dt) {
+  if (dt <= 0) return; mouthL.set(0, -.07, -.05).applyQuaternion(headQ).add(headP).applyMatrix4(topInv); lookL.set(0, 0, -1).applyQuaternion(headQ).applyQuaternion(topQ);
+  for (const c of controllers) {
+    const u = c.userData, h = skin[u.src?.handedness], m = u.mound; m.visible = false; if (!u.palmL) { continue; }
+    // 1. Finger und Handfläche verdrängen das Mehl. Der Tisch gibt keinen Widerstand, deshalb gleitet die Hand auf der Platte.
+    if (u.j && u.was && !u.held) {
+      let touch = 0;
+      for (const n of JN) { const a = u.was[n].p, b = u.j[n].p, r = u.j[n].r; if (b.y < -.05 || !onTable(b.x, b.z)) continue; const y = Math.max(b.y, r * .92), top0 = Math.max(hAt(b.x, b.z), hAt(a.x, a.z)); if (top0 < .0003 || y - r > top0) continue; job.press.push([a.x, a.z, Math.max(a.y, r * .92), b.x, b.z, y, r]); touch++; }
+      if (touch && h) { h.dust.value = Math.min(.8, h.dust.value + dt * .3); u.buzz = (u.buzz || 0) - dt; if (u.buzz <= 0 && u.velL.length() > .05) { u.buzz = .07; pulse(c, Math.min(.18, .03 + touch * .012), 18); } }
+    }
+    // 2. Offene Hand nach oben unter dem Mehl: es bleibt auf der Handfläche liegen
+    const up = u.palmN.y; if (!u.held && !u.pile?.closed && !u.fist && up > .5 && (u.pile?.v || 0) < CFG.handful && !u.pile?.ask) { const d = deepest(u.palmL, .012); if (d > .004 && u.palmL.y < d) { u.pile ??= { v: 0, how: 'palm', by: null, closed: false, t: 0 }; u.pile.ask = true; u.pile.how = 'palm'; job.takes.push([controllers.indexOf(c), u.palmL.x, u.palmL.z, .032, Math.min(8e-6, CFG.handful - u.pile.v)]); } }
+    const p = u.pile; if (!p) continue; p.t += dt;
+    const palm = p.how === 'palm', size = Math.cbrt(p.v / .95); if (palm) pileP.copy(u.palmL).addScaledVector(u.palmN, size * .16 + .003); else pileP.copy(u.tipL);
+    const sp = u.velL.length(); p.peak = Math.max((p.peak || 0) * Math.exp(-dt * 3), sp); if (sp >= p.peak * .98) (p.dir ??= V(0, 0, 0)).copy(u.velL);
+    if (p.v < 1.5e-7) { if (!p.ask && p.t > .12) u.pile = null; continue; }
+    // 3. Loslassen, kippen, werfen
+    if (!p.closed) {
+      if (!palm || up < -.1) { launch(p.v, pileP, u.velL, palm ? .02 : .006, sp > .6 ? 1 : .35); u.pile = null; continue; }
+      if (p.peak > 1.25 && sp < p.peak * .72) { launch(p.v, pileP, p.dir, .022); pulse(c, .4, 40); u.pile = null; continue; }
+      if (up < .55) { const v = Math.min(p.v, dt * mix(2.5e-4, 2e-5, Math.max(0, up) / .55)); p.v -= v; launch(v, pileP, u.velL, .012, .2); }
+      // 4. Aus der Hand pusten: Mund nah an die offene Hand
+      const d = vR.subVectors(pileP, mouthL).length(); p.dwell = d < CFG.handBlow && vR.normalize().dot(lookL) > .35 ? (p.dwell || 0) + dt : 0;
+      if (p.dwell > .22) {
+        const w = V(vR.x, 0, vR.z); if (w.length() < .3) w.set(lookL.x, 0, lookL.z); w.normalize().multiplyScalar(1.9).setY(.35); whoosh();
+        launch(p.v * .45, pileP, w, .02, 1.2); for (let i = 0; i < 420; i++) emitV(bx.copy(pileP).add(V((Math.random() - .5) * .05, Math.random() * .02, (Math.random() - .5) * .05)), ax.copy(w).multiplyScalar(.35 + Math.random() * 1.1), 2.4); pulse(c, .5, 250); if (h) h.dust.value *= .8; u.pile = null; continue;
+      }
+    } else if (sp > .5 && palm) { const v = Math.min(p.v, dt * 6e-6 * sp); p.v -= v; if (Math.random() < .4) launch(v, pileP, u.velL, .01, .15); else p.v += v; }
+    const s = Math.cbrt(p.v / .95) * (p.closed && palm ? .8 : 1); m.visible = true; m.position.copy(pileP); m.scale.set(s, s, s); m.quaternion.setFromUnitVectors(UPV, vR.copy(u.palmN).lerp(UPV, palm && up > 0 ? .5 : 0).normalize());
+  }
+  // In die Hände klatschen: Mehl staubt ab
+  const [a, b] = controllers.map(c => c.userData), d = a.palmL && b.palmL && !a.held && !b.held ? a.palmL.distanceTo(b.palmL) : 9;
+  if (d < .075 && (palmsWas - d) / dt > .5 && palmsWas < 5) { const hs = ['left', 'right'].map(s => skin[s].dust), n = (hs[0].value + hs[1].value) / 2; if (n > .08) { const mid = a.palmL.clone().add(b.palmL).multiplyScalar(.5); for (let i = 0; i < 260 * n; i++) emitV(mid, bx.set(Math.random() - .5, Math.random() * .6, Math.random() - .5).multiplyScalar(1.1), 2); for (const x of hs) x.value *= .35; knock(); for (const c of controllers) pulse(c, .8, 60); } }
+  palmsWas = d;
+}
+
+/* ───────────── Schmuck und Körper ───────────── */
+const diamond = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: .55, roughness: .02, envMapIntensity: 3.4, flatShading: true });
+const crest = new THREE.MeshStandardMaterial({ color: 0x8a5a12, metalness: 1, roughness: .5, transparent: true, depthWrite: false, alphaMap: canvasTex(256, 256, (g, w) => {
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, w); g.strokeStyle = g.fillStyle = '#fff'; g.lineWidth = 9; g.beginPath(); g.roundRect(20, 20, w - 40, w - 40, 44); g.stroke(); g.font = '700 128px Georgia,serif'; g.textAlign = 'center'; g.fillText('B', w / 2, 172);
+  for (const s of [-1, 1]) for (let k = 0; k < 5; k++) { g.save(); g.translate(w / 2 + s * 74, 186 - k * 27); g.rotate(s * .5); g.beginPath(); g.ellipse(0, 0, 7, 15, 0, 0, 7); g.fill(); g.restore(); }
+}, false) });
+const ringBand = (t, w) => new THREE.TorusGeometry(1.08, t, 14, 44).scale(1, 1, w);
+/** Dicker Siegelring, gebaut für Fingerradius 1. Loch entlang z, Siegel auf dem Handrücken (+y). */
+const signet = () => group(mesh(ringBand(.17, 2.1), gold), mesh(new RoundedBoxGeometry(1.95, .55, 1.75, 5, .2), gold, 0, 1.2), mesh(new RoundedBoxGeometry(2.05, .2, 1.85, 4, .09), goldSoft, 0, 1.08), mesh(new THREE.PlaneGeometry(1.5, 1.35), crest, 0, 1.485, 0, -Math.PI / 2));
+const stoneRing = () => { const g = group(mesh(ringBand(.2, 1.9), gold)); for (let i = -3; i <= 3; i++) { const a = i * .3; g.add(mesh(new THREE.OctahedronGeometry(.17), diamond, Math.sin(a) * 1.27, Math.cos(a) * 1.27, 0, 0, .4, -a)); } return g; };
+const RINGS = { right: [['ring-finger', signet], ['index-finger', stoneRing]], left: [['pinky-finger', signet], ['middle-finger', stoneRing]] }, rings = {};
+for (const side in RINGS) rings[side] = RINGS[side].map(([f, make]) => { const g = make(); g.traverse(o => { o.renderOrder = DRAW + (o.material === crest ? 1 : 0); o.frustumCulled = false; }); g.visible = false; g.matrixAutoUpdate = false; scene.add(g); return { f, g }; });
+const rp = V(0, 0, 0), rs = V(1, 1, 1);
+function wearRings(u, side) {                                          // j-Positionen sind hier noch in Weltkoordinaten
+  for (const { f, g } of rings[side] || []) { const a = u.jw?.[f + '-phalanx-proximal'], b = u.jw?.[f + '-phalanx-intermediate']; g.visible = !!a && mode !== 'menu'; if (!a) continue; rp.lerpVectors(a.p, b.p, .5); const r = mix(a.r, b.r, .5) * 1.12; g.matrix.compose(rp, a.q, rs.set(r, r, r)); g.matrixWorldNeedsUpdate = true; }
+}
+
+const nearCut = m => { m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(length(vViewPosition)<.19) discard;'); }; m.customProgramCacheKey = () => 'nearcut'; return m; };   // nichts direkt vor den Augen
+const cloth = nearCut(new THREE.MeshStandardMaterial({ color: 0xece8df, roughness: .92 })), trim = nearCut(new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: .7 })), goldNear = nearCut(gold.clone());
+const TORSO = [[.055, .0], [.066, -.02], [.085, -.045], [.135, -.07], [.178, -.105], [.192, -.17], [.186, -.28], [.178, -.4], [.186, -.52], [.19, -.62]], SZ = .62;
+const body = group(mesh(new THREE.LatheGeometry(TORSO.map(([r, y]) => new THREE.Vector2(r, y)), 40), cloth), mesh(new THREE.TorusGeometry(.062, .013, 12, 36), trim, 0, -.014, 0, Math.PI / 2));
+body.children[0].scale.z = body.children[1].scale.y = SZ * 1.05; cloth.side = THREE.DoubleSide;
+const torsoR = y => { for (let i = 1; i < TORSO.length; i++) if (y >= TORSO[i][1]) { const [a, b] = [TORSO[i - 1], TORSO[i]]; return mix(a[0], b[0], (y - a[1]) / (b[1] - a[1])); } return .19; };
+for (const x of [-.05, .05]) for (let i = 0; i < 5; i++) { const y = -.15 - i * .085, r = torsoR(y); body.add(mesh(new THREE.SphereGeometry(.0085, 16, 10).scale(1, 1, .55), goldNear, x, y, -SZ * 1.05 * Math.sqrt(r * r - x * x) - .001)); }
+const placket = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(TORSO.slice(3).map(([r, y]) => V(-.012 + y * .02, y, -SZ * 1.05 * r - .001))), 30, .0028, 6); body.add(mesh(placket, trim));
+const limb = (a, b) => mesh(new THREE.CylinderGeometry(a, b, 1, 22), cloth), arms = {};
+for (const side of ['left', 'right']) { const g = arms[side] = { up: limb(.040, .050), low: limb(.033, .040), elbow: mesh(new THREE.SphereGeometry(.0402, 22, 14), cloth), cuff: mesh(new THREE.TorusGeometry(.0325, .0045, 10, 30), goldNear) }; scene.add(g.up, g.low, g.elbow, g.cuff); }
+body.traverse(o => { o.renderOrder = DRAW; o.frustumCulled = false; }); scene.add(body); for (const a of Object.values(arms)) for (const m of Object.values(a)) { m.renderOrder = DRAW; m.frustumCulled = false; }
+/* Goldkette: 31 Punkte mit echtem Gewicht, sie schwingt mit und hängt nach vorn, wenn du dich beugst */
+const KN = 31, KL = .60, SEG = KL / (KN - 1), kp0 = Array.from({ length: KN }, () => V(0, 0, 0)), kp1 = Array.from({ length: KN }, () => V(0, 0, 0)); let chainOn = false;
+const links = new THREE.InstancedMesh(new THREE.TorusGeometry(.0068, .0025, 10, 20).scale(1.3, .95, 1), gold, (KN - 1) * 2); links.renderOrder = DRAW; links.frustumCulled = false; scene.add(links);
+const pretzel = (() => { const c = new THREE.CatmullRomCurve3(Array.from({ length: 61 }, (_, i) => { const t = (i - 30) / 30 * 4; return V((3.3 - .4 * t * t) * Math.sin(t) * .0085, (2.5 - .3 * t * t) * Math.cos(t) * .0085, Math.sin(t * 1.6) * .0022); })), g = group(mesh(new THREE.TubeGeometry(c, 150, .0044, 12), gold), mesh(new THREE.TorusGeometry(.006, .0018, 8, 20), goldSoft, 0, .027, 0, 0, Math.PI / 2)); for (let i = 0; i < 13; i++) { const p = c.getPoint(.2 + i * .05); g.add(mesh(new THREE.OctahedronGeometry(.0021), diamond, p.x, p.y, p.z + .0042)); } g.traverse(o => { o.renderOrder = DRAW; o.frustumCulled = false; }); scene.add(g); return g; })();
+const neck = V(0, 0, 0), hip = V(0, 0, 0), bUp = V(0, 1, 0), bF = V(0, 0, -1), bR = V(1, 0, 0), bInv = new THREE.Matrix4(), t1 = V(0, 0, 0), t2 = V(0, 0, 0), t3 = V(0, 0, 0), lm = new THREE.Matrix4(), lq = new THREE.Quaternion(), roll = new THREE.Quaternion(); let bodyYaw = null;
+const showBody = on => { body.visible = links.visible = pretzel.visible = on; for (const a of Object.values(arms)) for (const m of Object.values(a)) m.visible = false; if (!on) chainOn = false; };
+showBody(false);
+function between(m, a, b) { m.visible = true; m.position.lerpVectors(a, b, .5); m.scale.y = a.distanceTo(b); m.quaternion.setFromUnitVectors(UPV, t3.subVectors(a, b).normalize()); }
+function stepBody(dt) {
+  if (!CFG.body || !session) return showBody(false); showBody(true); if (dt <= 0) return;
+  t1.set(0, 0, -1).applyQuaternion(headQ); t2.set(0, 1, 0).applyQuaternion(headQ); if (t1.y < -.75) t1.lerp(t2, .8); const want = Math.atan2(-t1.x, -t1.z); bodyYaw ??= want;
+  let d = Math.atan2(Math.sin(want - bodyYaw), Math.cos(want - bodyYaw)); bodyYaw += d * (1 - Math.exp(-dt * (Math.abs(d) > .5 ? 5 : 1.2)));
+  bF.set(-Math.sin(bodyYaw), 0, -Math.cos(bodyYaw)); neck.set(0, -.17, .085).applyQuaternion(headQ).add(headP); neck.y = Math.min(neck.y, headP.y - .11);
+  hip.copy(neck).addScaledVector(bF, -.06).setY(neck.y - .6);          // Hüfte bleibt außerhalb des Tisches: beim Beugen neigt sich der Oberkörper
+  if (table.visible) { t1.copy(hip).applyMatrix4(topInv); const px = W / 2 + .14 - Math.abs(t1.x), pz = D / 2 + .14 - Math.abs(t1.z); if (px > 0 && pz > 0) { t2.copy(bF).applyQuaternion(topQ); if (Math.abs(t2.z) > Math.abs(t2.x)) t1.z = -Math.sign(t2.z) * (D / 2 + .14); else t1.x = -Math.sign(t2.x) * (W / 2 + .14); top.localToWorld(t1); hip.x = t1.x; hip.z = t1.z; } }
+  bUp.subVectors(neck, hip).normalize(); bR.crossVectors(bF, bUp).normalize(); t1.crossVectors(bUp, bR).negate(); lm.makeBasis(bR, bUp, t1.negate()); if (lm.determinant() < 0) lm.makeBasis(bR, bUp, t1.negate());
+  body.position.copy(neck); body.quaternion.setFromRotationMatrix(lm); body.updateMatrixWorld(true); bInv.copy(body.matrixWorld).invert();
+  for (const c of controllers) {                                       // Ärmel bis zum Handgelenk
+    const u = c.userData, a = arms[u.src?.handedness], w = u.jw?.wrist?.p; if (!a || !w) continue; const s = u.src.handedness === 'left' ? -1 : 1;
+    const S = body.localToWorld(V(s * .165, -.10, 0)), e = t1.subVectors(w, S), L = Math.min(.56, e.length()), A = .3, B = .27; e.normalize(); const k = (A * A - B * B + L * L) / (2 * L), hgt = Math.sqrt(Math.max(0, A * A - k * k));
+    t2.set(0, -1, 0).addScaledVector(bF, -.25).addScaledVector(bR, s * .8); t2.addScaledVector(e, -t2.dot(e)).normalize(); const E = S.clone().addScaledVector(e, k).addScaledVector(t2, hgt), C2 = w.clone().lerp(E, .10);
+    between(a.up, E, S); between(a.low, C2, E); a.elbow.visible = a.cuff.visible = true; a.elbow.position.copy(E); a.cuff.position.copy(C2); a.cuff.quaternion.setFromUnitVectors(V(0, 0, 1), t3.subVectors(C2, E).normalize());
+  }
+  const end = s => body.localToWorld(V(s * .066, -.022, .012)), e0 = end(-1), e1 = end(1), n = 2, h = dt / n;
+  if (!chainOn || kp0[15].distanceTo(neck) > 1) { for (let i = 0; i < KN; i++) { const f = i / (KN - 1); body.localToWorld(kp0[i].set(mix(-.066, .066, f), -.022 - Math.sin(f * Math.PI) * .22, -.13 * Math.sin(f * Math.PI))); kp1[i].copy(kp0[i]); } chainOn = true; }
+  for (let s = 0; s < n; s++) {
+    for (let i = 1; i < KN - 1; i++) { const p = kp0[i], q = kp1[i]; t1.subVectors(p, q).multiplyScalar(.985).clampLength(0, .05); q.copy(p); p.add(t1); p.y -= 9.81 * h * h; }
+    for (let it = 0; it < 14; it++) {
+      kp0[0].copy(e0); kp0[KN - 1].copy(e1);
+      for (let i = 0; i < KN - 1; i++) { t1.subVectors(kp0[i + 1], kp0[i]); const l = t1.length() || 1e-6, c = (l - SEG) / l; const wa = i === 0 ? 0 : i + 1 === KN - 1 ? 1 : .5; kp0[i].addScaledVector(t1, c * wa); kp0[i + 1].addScaledVector(t1, -c * (i === 0 ? 1 : i + 1 === KN - 1 ? 0 : .5)); }
+      if (it % 4 === 3) for (let i = 2; i < KN - 2; i++) { t1.copy(kp0[i]).applyMatrix4(bInv); if (t1.y < 0 && t1.y > -.6) { const r = torsoR(t1.y) + .006, rz = r * SZ * 1.05, q = Math.hypot(t1.x / r, t1.z / rz); if (q < 1) { if (t1.z < 0) t1.z = -rz * Math.sqrt(Math.max(.02, 1 - (t1.x / r) ** 2)); else { t1.x /= q || 1; t1.z /= q || 1; } kp0[i].copy(body.localToWorld(t1)); } } if (table.visible) { t1.copy(kp0[i]).applyMatrix4(topInv); const g = hAt(t1.x, t1.z) + .003; if (onTable(t1.x, t1.z) && t1.y < g && t1.y > -.1) kp0[i].y += g - t1.y; } }
+    }
+  }
+  for (let i = 0, k = 0; i < KN - 1; i++) for (let s = 0; s < 2; s++, k++) { t1.subVectors(kp0[i + 1], kp0[i]); t2.copy(kp0[i]).addScaledVector(t1, (s + .5) / 2); lq.setFromUnitVectors(V(1, 0, 0), t1.normalize()); links.setMatrixAt(k, lm.compose(t2, lq.multiply(roll.setFromAxisAngle(V(1, 0, 0), k & 1 ? .95 : -.62)), cs.setScalar(1))); }
+  links.instanceMatrix.needsUpdate = true;
+  const m = kp0[15]; t1.subVectors(kp0[13], m).add(t2.subVectors(kp0[17], m)); t1.y += .02; t1.normalize(); t2.crossVectors(t1, bR).normalize(); if (t2.dot(bF) < 0) t2.negate(); t3.crossVectors(t1, t2).normalize(); lm.makeBasis(t3, t1, t2); pretzel.quaternion.setFromRotationMatrix(lm); pretzel.position.copy(m).addScaledVector(t1, -.031).addScaledVector(t2, .004);
+}
+
+/* ───────────── Spielmodus: Puls hochhalten ───────────── */
+const game = { kind: null, on: false, over: false, pulse: 120, lines: 0, time: 0, phase: 0, flash: 0, gain: 0, best: 0 }; let placed = false;
+try { game.best = +localStorage.getItem('baecker-rekord') || 0; } catch { /* kein Speicher */ }
+function tone(f, at, dur, vol, type = 'sine', to = f) { if (!audio) return; const t = audio.currentTime + at, o = audio.createOscillator(), g = audio.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + .012); g.gain.exponentialRampToValueAtTime(.0005, t + dur); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur + .02); }
+function startGame(kind) {
+  Object.assign(game, { kind, on: kind === 'puls', over: false, pulse: CFG.pulse.start, lines: 0, time: 0, phase: 0, flash: 0, running: false }); restart(); for (const it of items) if (!it.lump && !it.holders.length && it.home) { it.pos.copy(it.home.pos); it.quat.copy(it.home.quat); it.body.setTranslation(it.pos, true); it.body.setRotation(it.quat, true); it.body.setLinvel(ZERO, true); it.body.setAngvel(ZERO, true); }
+  mode = placed ? 'steht' : 'zielen'; ui.visible = false;
+}
+function onBlown() {                                                   // der Bäcker freut sich
+  game.lines++; const q = THREE.MathUtils.clamp((line.quality - CFG.goal) / (1 - CFG.goal), 0, 1); game.gain = Math.round(mix(CFG.pulse.gain[0], CFG.pulse.gain[1], q));
+  if (game.on) { game.pulse = Math.min(CFG.pulse.max, game.pulse + game.gain); game.flash = 2.2; } [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .085, .35, .16, 'triangle'));
+}
+function stepGame(dt) {
+  if (!game.on || game.over || mode !== 'steht') return;
+  if (!game.running) { if (fit.total > 3e-6) game.running = true; } else {
+    game.time += dt; game.flash = Math.max(0, game.flash - dt); if (line.state !== 'pusten') game.pulse -= dt * CFG.pulse.drop * (1 + game.lines * CFG.pulse.harder);
+    if (game.pulse < CFG.pulse.rest) { game.over = true; game.record = game.lines > game.best; game.best = Math.max(game.best, game.lines); try { localStorage.setItem('baecker-rekord', game.best); } catch { /* kein Speicher */ } [392, 370, 349, 262].forEach((f, i) => tone(f, i * .3, .5, .18, 'triangle', f * .94)); openMenu('ende'); return; }
+  }
+  game.phase += dt * game.pulse / 60; if (game.phase >= 1) { game.phase %= 1; const low = game.pulse < CFG.pulse.warn, v = low ? .5 : .28; tone(62, 0, .13, v, 'sine', 40); tone(52, .17, .15, v * .7, 'sine', 34); if (low) for (const c of controllers) pulse(c, .35, 45); }
+}
+/* Anzeige mit EKG-Kurve */
+const hudC = document.createElement('canvas'); hudC.width = 768; hudC.height = 224; const hudT = new THREE.CanvasTexture(hudC); hudT.colorSpace = THREE.SRGBColorSpace;
+const hud = new THREE.Mesh(new THREE.PlaneGeometry(.60, .175), new THREE.MeshBasicMaterial({ map: hudT, transparent: true, depthWrite: false })); hud.renderOrder = 41; hud.visible = false; scene.add(hud); let hudAt = 0; const ecg = new Float32Array(150);
+const beat = p => p < .06 ? Math.sin(p / .06 * Math.PI) * .13 : p > .12 && p < .15 ? -.16 : p >= .15 && p < .19 ? 1 : p >= .19 && p < .23 ? -.32 : p > .34 && p < .5 ? Math.sin((p - .34) / .16 * Math.PI) * .22 : 0;
+function drawHud(dt) {
+  hud.visible = game.on && (mode === 'steht'); if (!hud.visible) return; hud.position.set(0, height + .455, -D / 2 + .05).applyMatrix4(table.matrixWorld); hud.lookAt(headP);
+  if ((hudAt -= dt) > 0) return; hudAt = .04; ecg.copyWithin(0, 3); for (let i = 0; i < 3; i++) ecg[147 + i] = beat((game.phase + 1 - (2 - i) * .013 * game.pulse / 60) % 1);
+  const g = hudC.getContext('2d'), low = game.pulse < CFG.pulse.warn, col = low ? '#ff5a4d' : '#f2c063', blink = low && performance.now() % 600 < 300; g.clearRect(0, 0, 768, 224); g.fillStyle = blink ? 'rgba(74,16,14,.94)' : 'rgba(16,18,21,.92)'; g.beginPath(); g.roundRect(4, 4, 760, 216, 30); g.fill();
+  g.strokeStyle = col; g.lineWidth = 5; g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i < 150; i++) g.lineTo(250 + i * 3.25, 96 - ecg[i] * 62); g.stroke();
+  const s = 1 + Math.max(0, .16 - game.phase) * 1.4; g.save(); g.translate(56, 62); g.scale(s, s); g.fillStyle = col; g.beginPath(); g.moveTo(0, 24); g.bezierCurveTo(-46, -8, -22, -38, 0, -14); g.bezierCurveTo(22, -38, 46, -8, 0, 24); g.fill(); g.restore();
+  g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = '700 86px system-ui,sans-serif'; g.fillText(Math.round(game.pulse), 96, 94);
+  const f = THREE.MathUtils.clamp((game.pulse - CFG.pulse.rest) / (CFG.pulse.max - CFG.pulse.rest), 0, 1); g.fillStyle = '#ffffff22'; g.beginPath(); g.roundRect(30, 134, 708, 16, 8); g.fill(); g.fillStyle = col; g.beginPath(); g.roundRect(30, 134, Math.max(16, 708 * f), 16, 8); g.fill();
+  g.font = '600 32px system-ui,sans-serif'; g.fillStyle = '#d5d9dd'; g.fillText(!game.running ? 'Startet, sobald Mehl auf dem Tisch liegt' : game.flash > 0 ? `Der Bäcker freut sich! +${game.gain}` : low ? 'Schnell, neue Linie!' : `Linien: ${game.lines}`, 30, 196); g.textAlign = 'right'; if (game.running) g.fillText(clock(game.time), 738, 196); hudT.needsUpdate = true;
+}
+const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+/* ───────────── Hauptmenü im Raum ───────────── */
+const uiC = document.createElement('canvas'); uiC.width = 1024; uiC.height = 800; const uiT = new THREE.CanvasTexture(uiC); uiT.colorSpace = THREE.SRGBColorSpace; uiT.anisotropy = 4;
+const ui = new THREE.Mesh(new THREE.PlaneGeometry(1.02, .797), new THREE.MeshBasicMaterial({ map: uiT, transparent: true, depthTest: false, depthWrite: false })); ui.renderOrder = 60; ui.visible = false; scene.add(ui);
+let uiButtons = [], uiHot = -1, uiPlace = false, uiPage = 'start'; const uiDots = controllers.map(() => { const m = new THREE.Mesh(new THREE.CircleGeometry(.009, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true })); m.renderOrder = 62; m.visible = false; scene.add(m); return m; });
+function openMenu(page) {
+  uiPage = page; mode = 'menu'; press = null; uiPlace = true; uiHot = -1; for (const c of controllers) letGo(c);
+  const play = ['Puls halten', 'Leg Linien, bevor der Puls unter 60 fällt', () => startGame('puls')], free = ['Sandbox', 'Ohne Zeitdruck alles ausprobieren', () => startGame('frei')], move = ['Tisch versetzen', '', () => { ui.visible = false; placed = false; dropAnchor(); wantAnchor = false; mode = 'zielen'; }];
+  uiButtons = page === 'start' ? [play, free] : page === 'ende' ? [['Nochmal', 'Neue Runde mit frischem Mehl', () => startGame('puls')], ['Hauptmenü', '', () => openMenu('start')]] : [['Weiter', '', () => { mode = 'steht'; ui.visible = false; }], play, free, move]; drawMenu();
+}
+function drawMenu() {
+  const g = uiC.getContext('2d'), n = uiButtons.length, H0 = uiPage === 'pause' ? 118 : 158; g.clearRect(0, 0, 1024, 800); g.fillStyle = 'rgba(17,19,22,.95)'; g.beginPath(); g.roundRect(6, 6, 1012, 788, 44); g.fill(); g.strokeStyle = '#d8a848'; g.lineWidth = 4; g.beginPath(); g.roundRect(22, 22, 980, 756, 32); g.stroke();
+  g.textAlign = 'center'; g.fillStyle = '#f0c569'; g.font = '700 74px Georgia,serif'; g.fillText(uiPage === 'ende' ? 'Eingeschlafen!' : uiPage === 'pause' ? 'Pause' : 'Der reiche Bäcker', 512, 128);
+  g.fillStyle = '#c9ced3'; g.font = '500 34px system-ui,sans-serif'; g.fillText(uiPage === 'ende' ? `Puls unter 60 nach ${clock(game.time)}  ·  Linien: ${game.lines}` : uiPage === 'pause' ? 'Der Puls steht still' : 'Zielen und klicken', 512, 188); let y = 226;
+  if (uiPage !== 'pause') { g.fillStyle = '#f0c569'; g.fillText(game.record && uiPage === 'ende' ? 'Neuer Rekord!' : game.best ? `Rekord: ${game.best} Linien` : ' ', 512, 238); y = 286; }
+  uiButtons.forEach((b, i) => { const by = y + i * (H0 + 20); b.box = [92, by, 840, H0]; g.fillStyle = i === uiHot ? '#f0c569' : '#2a2f35'; g.beginPath(); g.roundRect(...b.box, 24); g.fill(); g.fillStyle = i === uiHot ? '#17191c' : '#fff'; g.font = '700 50px system-ui,sans-serif'; g.fillText(b[0], 512, by + (b[1] ? H0 * .46 : H0 * .62)); if (b[1]) { g.font = '500 30px system-ui,sans-serif'; g.fillStyle = i === uiHot ? '#3b3320' : '#b4bac0'; g.fillText(b[1], 512, by + H0 * .8); } }); uiT.needsUpdate = true;
+}
+const uiRay = new THREE.Raycaster();
+function uiHit(c) { if (!c.userData.src) return null; uiRay.ray.origin.setFromMatrixPosition(c.matrixWorld); uiRay.ray.direction.set(0, 0, -1).transformDirection(c.matrixWorld); const h = uiRay.intersectObject(ui)[0]; if (!h) return null; const x = h.uv.x * 1024, y = (1 - h.uv.y) * 800; return { p: h.point, i: uiButtons.findIndex(({ box: [a, b, w, k] }) => x >= a && x <= a + w && y >= b && y <= b + k) }; }
+function stepMenu() {
+  for (const d of uiDots) d.visible = false; if (mode !== 'menu') { ui.visible = false; return; }
+  if (uiPlace) { uiPlace = false; t1.set(0, 0, -1).applyQuaternion(headQ).setY(0).normalize(); ui.position.copy(headP).addScaledVector(t1, 1.35); ui.position.y = headP.y - .08; ui.lookAt(headP.x, ui.position.y, headP.z); } ui.visible = true; ui.updateMatrixWorld(true);
+  let hot = -1; controllers.forEach((c, i) => { const h = uiHit(c); if (!h) return; uiDots[i].visible = true; uiDots[i].position.copy(h.p); uiDots[i].quaternion.copy(ui.quaternion); if (h.i >= 0) hot = h.i; }); if (hot !== uiHot) { uiHot = hot; drawMenu(); for (const c of controllers) if (hot >= 0) pulse(c, .15, 15); }
+}
+function clickMenu(c) { const h = uiHit(c); if (h && h.i >= 0) { tone(880, 0, .08, .12, 'triangle'); uiButtons[h.i][2](); } }
+/* Goldene Klingel am Tischrand: öffnet das Menü */
+const bell = group(mesh(cyl(.034, .006, .037, 40), darkWood, 0, .003), mesh(new THREE.SphereGeometry(.027, 36, 18, 0, 7, 0, Math.PI / 2).scale(1, .8, 1), gold, 0, .007), mesh(cyl(.0035, .008), goldSoft, 0, .031), mesh(new THREE.SphereGeometry(.0055, 16, 10), gold, 0, .037));
+bell.traverse(o => o.renderOrder = DRAW); bell.position.set(.71, 0, .335); real.add(bell); { const s = mesh(new THREE.PlaneGeometry(.075, .02), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: canvasTex(256, 68, (g, w) => { g.fillStyle = '#c99a3b'; g.font = '600 40px Georgia,serif'; g.textAlign = 'center'; g.fillText('M E N Ü', w / 2, 48); }) }), 0, .0006, .05, -Math.PI / 2); s.renderOrder = DRAW - 1; bell.add(s); }
+const ringBell = t => { if (t.distanceTo(vR.copy(bell.position).setY(.025)) > .055) return false; tone(1760, 0, .7, .2); tone(2637, 0, .5, .08); openMenu('pause'); return true; };
 
 resetLumps();
 
@@ -1096,9 +1396,10 @@ function frame(time, xf) {
     }
     table.updateMatrixWorld(true);
     readHands(xf, space, dt);
-    if (mode === 'steht') { stepHands(dt); stepHammer(dt); stepKnife(dt); stepShake(dt); }
+    if (mode === 'steht') { stepHands(dt); stepHammer(dt); stepKnife(dt); stepShake(dt); stepPowderHands(dt); }
     if (vp && mode === 'steht' && line.state === 'fertig') checkHead(headP, headQ, dt);
-    for (const c of controllers) c.userData.ray.visible = mode === 'zielen' && c === active && c.userData.src?.targetRayMode === 'tracked-pointer';
+    for (const c of controllers) c.userData.ray.visible = (mode === 'menu' || (mode === 'zielen' && c === active)) && c.userData.src?.targetRayMode === 'tracked-pointer';
+    stepGame(dt); stepBody(dt); stepMenu(); drawHud(dt); table.visible = mode !== 'menu' || placed;
   } else orbit.update();
   say(session ? guideText() : '');
   if (hint.visible) {
@@ -1106,7 +1407,7 @@ function frame(time, xf) {
     hint.lookAt(session ? headP : camera.position);
   }
   topY.value = table.position.y + height; sunL.value.copy(sun.position).normalize().applyAxisAngle(UP, -table.rotation.y);
-  stepTools(dt); stepWorld(dt); stepPours(dt); stepLine(dt); stepCrumbs(dt); stepCloud(dt, time / 1000);
+  stepTools(dt); stepWorld(dt); stepPours(dt); stepBlobs(dt); stepLine(dt); stepCrumbs(dt); stepCloud(dt, time / 1000);
   mirror.updateWorldMatrix(true, false); mirrorMat.uniforms.inv.value.copy(mirror.matrixWorld).invert();
   cloudMat.uniforms.vh.value = renderer.getDrawingBufferSize(size).y;
   renderer.render(scene, camera);
@@ -1120,14 +1421,14 @@ async function startAR() {
   try {
     const s = await navigator.xr.requestSession('immersive-ar', NEED);
     s.addEventListener('end', () => {
-      session = null; mode = 'vorschau'; press = null; anchor = null; active = null; yawExtra = 0; handMask.count = 0;
-      for (const c of controllers) { letGo(c); c.userData.ray.visible = c.userData.dot.visible = false; c.userData.tipL = null; }
+      session = null; mode = 'vorschau'; game.on = false; ui.visible = hud.visible = false; for (const d of uiDots) d.visible = false; for (const k in rings) for (const x of rings[k]) x.g.visible = false; showBody(false); table.visible = true; press = null; anchor = null; active = null; yawExtra = 0; handMask.count = 0; for (const h of ['left', 'right']) { skin[h].root.visible = false; skin[h].speck.count = 0; }
+      for (const c of controllers) { c.userData.pile = null; c.userData.mound.visible = false; letGo(c); c.userData.ray.visible = c.userData.dot.visible = false; c.userData.tipL = null; }
       table.position.set(0, 0, 0); table.rotation.set(0, 0, 0); setHeight(CFG.tableH);
       $('ui').hidden = false; $('ui').style.display = ''; $('ar').disabled = false;
       camera.fov = 50; camera.scale.set(1, 1, 1); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); previewCamera();
     });
     await renderer.xr.setSession(s);
-    session = s; mode = 'zielen'; $('ui').style.display = 'none';
+    session = s; placed = false; openMenu('start'); $('ui').style.display = 'none';
     demo = 0; restart(); label();
   } catch (e) {
     $('ar').disabled = false; $('msg').textContent = 'AR konnte nicht starten: ' + (e.message || e);
@@ -1140,7 +1441,7 @@ const label = () => $('blow').textContent = 'Vorschau: ' + ['Block zerschlagen',
 $('blow').addEventListener('click', () => {
   unlockAudio();
   if (demo === 0) { let q; const big = lumps().find(k => !k.wrap), p = big.pos.clone(); smash(big, p, UP, 2); for (let i = 0; i < 40 && (q = lumps().find(k => !k.wrap && k.pos.distanceTo(p) < .16 && k.r < .055)); i++) smash(q, q.pos.clone(), UP, 1); }
-  else if (demo === 1) { job.clearField = true; for (let i = 0; i <= 80; i++) job.pours.push([ZONE.x - .1 + i * .0025, ZONE.z, 1.6e-7, .004]); }
+  else if (demo === 1) { job.clearField = true; for (let i = 0; i <= 60; i++) job.pours.push([ZONE.x + (i / 60 - .5) * (ZONE.len - .008), ZONE.z, 1.5e-7, .003]); }
   else if (demo === 2) { if (line.state !== 'fertig') return; startBlow(new THREE.Vector3(-.16, .1, .38)); }
   else { if (line.state !== 'weg') return; restart(); }
   demo = (demo + 1) % 4; label();
@@ -1152,7 +1453,7 @@ $('ar').disabled = !ok;
 $('msg').textContent = ok
   ? 'Mehlblöcke zerschlagen oder zerreißen, im goldenen Feld eine gerade Linie legen und ab 90 % mit schrägem Kopf wegpusten. Der Tisch ist nicht echt: bitte nicht aufstützen.'
   : 'Hier läuft nur die Vorschau zum Drehen. Für AR diese Seite über https im Browser der Quest öffnen.';
-if (location.hash === '#test') window.app = { THREE, scene, camera, table, top, line, fit, items, tools, hammer, knife, smash, addSlit, hAt, world, renderer, orbit, controllers, frame, get waiting() { return waiting; }, get job() { return job; }, get mode() { return mode; }, get height() { return height; }, get anchor() { return anchor; } };
+if (location.hash === '#test') window.app = { THREE, scene, camera, table, top, line, fit, items, tools, hammer, knife, skin, game, startGame, openMenu, rings, body, get ui() { return uiButtons; }, blobs, smash, addSlit, hAt, world, renderer, orbit, controllers, frame, get waiting() { return waiting; }, get job() { return job; }, get mode() { return mode; }, get height() { return height; }, get anchor() { return anchor; } };
 </script>
 </body>
 </html>
