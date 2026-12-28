@@ -1,27 +1,27 @@
 # Spiegeltisch AR
 
-WebXR-App für die Meta Quest: ein großer Spiegeltisch mit gepressten Mehlklumpen und Rasierklinge, der im echten Raum steht.
+WebXR-App für die Meta Quest: der Tisch eines sehr reichen Bäckers im eigenen Zimmer. Gepresste Mehlblöcke zerkleinern, eine gerade Linie legen, wegpusten.
 
 ## Bedienung
 
-| Was | Controller | Hände |
-|---|---|---|
-| Tisch hinstellen | auf den Boden zielen, Trigger | auf den Boden zielen, Daumen und Zeigefinger zusammen |
-| Tischhöhe | beim Hinstellen halten und Hand heben/senken, oder Stick hoch/runter | halten und Hand heben/senken |
-| Klumpen oder Klinge greifen | Trigger oder Grifftaste halten | Finger zusammenhalten |
-| Klumpen zerreißen | mit beiden Händen greifen, auseinanderziehen | genauso |
-| Klumpen teilen | mit der Klinge von oben hacken | genauso |
-| Linie formen | Klinge unten am Glas führen, von vorn und hinten schieben | genauso |
-| Wegpusten (ab 90 %) | Kopf nah an die Linie, seitlich neigen | genauso |
-| Neue Klumpen (nach dem Pusten) | neben dem Tisch kurz klicken | genauso |
-| Tisch versetzen | neben dem Tisch lange drücken | genauso |
+Greifen: Trigger oder Grifftaste halten, mit bloßen Händen Daumen und Zeigefinger zusammenhalten.
 
-Der Tisch ist nicht echt: nicht aufstützen.
+| Was | Wie |
+|---|---|
+| Tisch hinstellen | auf den Boden zielen, klicken. Halten und Hand heben oder senken ändert die Höhe |
+| Paket aufschneiden | Messer durch die Folie ziehen. Paket nehmen und schütteln: Mehl rieselt aus dem Schlitz. Mehrere Schnitte öffnen es ganz, dann lässt es sich ausschütten |
+| Folie abreißen | mit beiden Händen ziehen oder mit dem Hammer schlagen |
+| Blöcke zerkleinern | mit beiden Händen zerreißen mit dem Hammer schlagen oder mit dem Messer durchschneiden. Fester schlagen ergibt mehr Stücke und Mehl |
+| Mehl bewegen | Teigkarte für große Mengen, Rasierklinge für die Linie. Unten auf der Platte führen |
+| Linie legen | den gestrichelten Streifen im goldenen Feld füllen, den Rest aus dem Feld schieben |
+| Wegpusten | ab 90 % Kopf nah an die Linie, seitlich neigen |
+| Alles neu | nach dem Pusten neben den Tisch klicken |
+| Tisch versetzen | neben dem Tisch lange drücken |
 
-## Veröffentlichen
+Was herunterfällt, kommt nach 5 Sekunden zurück auf den Tisch. Der Tisch ist nicht echt: nicht aufstützen.
 
-`index.html` ins Repository laden, dann unter Settings → Pages den Branch `main` auswählen. AR braucht https, das liefert GitHub Pages mit.
+## Technik
 
-## Anpassen
-
-Größen, Schwierigkeit (`goal`, `minLine`), Pusteabstand und Kopfneigung stehen oben im Skript unter `CFG`.
+- `index.html` enthält alles, ohne Build-Schritt. three.js (Grafik) und Rapier (Physik) kommen von jsDelivr.
+- Das Mehl ist ein Höhenfeld mit Massenerhaltung und Schüttwinkel und rechnet in einem eigenen Thread.
+- Größen, Schwierigkeit (`goal`, `zone`), Schlagstärke (`hitSpeed`) und Rückkehrzeit (`respawn`) stehen oben im Skript unter `CFG`.
