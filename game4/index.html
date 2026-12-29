@@ -181,6 +181,26 @@ TK.TOWERS = {
   frost:  { name: 'Frostturm',  cost: 70, range: 0.6,  rate: 0.8,  dmg: 1,
             projectile: 'ice', speed: 4.0, slow: 0.5, slowTime: 1.6,
             desc: 'Verlangsamt getroffene Ritter.' },
+  // Die drei großen Türme sind in jedem Zeitalter eine andere Waffe. era = Werte je Zeitalter,
+  // was die Waffen (projectile) tun, steht in arsenal.js.
+  // min = blinder Fleck direkt am Turm, splash = Radius des Flächenschadens
+  siege:  { name: 'Ballista', cost: 130, desc: '', era: {
+    mittelalter: { projectile: 'bolt',  range: 1.05, rate: 0.42, dmg: 12, speed: 4.2, pierce: 4 },
+    gegenwart:   { projectile: 'shell', range: 1.35, min: 0.3, rate: 0.34, dmg: 11, splash: 0.27 },
+    zukunft:     { projectile: 'shell', range: 1.3,  min: 0.3, rate: 0.40, dmg: 12, splash: 0.25, strike: true },
+  } },
+  arcane: { name: 'Magierturm', cost: 190, desc: '', era: {
+    mittelalter: { projectile: 'chain',  range: 0.85, rate: 0.80, dmg: 6.5, jumps: 4, jump: 0.42 },
+    gegenwart:   { projectile: 'rail',   range: 1.9,  rate: 0.30, dmg: 17 },
+    zukunft:     { projectile: 'rocket', range: 1.15, rate: 0.36, dmg: 8, splash: 0.17, salvo: 3, speed: 1.7 },
+  } },
+  // Flieger greifen auf dem ganzen Tisch an. air: n = Anzahl, alt = Flughöhe, orbit = Kreis um das Ziel,
+  // reach = Angriffsabstand, nose = Mündung am Modell. Drache: dmg je 0,15 s Feueratem, burst/pause in Sekunden
+  flyer:  { name: 'Drachenturm', cost: 320, desc: '', projectile: 'air', range: 99, era: {
+    mittelalter: { rate: 1, dmg: 2.7, splash: 0.17, air: { kind: 'dragon', n: 1, speed: 0.85, alt: 0.42, orbit: 0.30, turn: 0.9, reach: 0.55, agile: 3, burst: 0.9, pause: 1.3, nose: [0, -0.01, 0.2] } },
+    gegenwart:   { rate: 5, dmg: 1.1, air: { kind: 'heli', n: 1, speed: 0.75, alt: 0.44, orbit: 0.34, turn: 0.45, reach: 0.62, agile: 2.4, nose: [0, -0.03, 0.09], rocket: { every: 2.6, dmg: 7, splash: 0.18 } } },
+    zukunft:     { rate: 1.1, dmg: 1.9, air: { kind: 'drone', n: 4, speed: 1.05, alt: 0.30, orbit: 0.17, turn: 1.6, reach: 0.42, agile: 5, nose: [0, -0.005, 0.03] } },
+  } },
 };
 
 // ---------------------------------------------------------------------
@@ -429,7 +449,6 @@ TK.hpCurve = n => 1 + (n - 1) * 0.18 + (n - 1) * (n - 1) * 0.0015;
   T.texMat = (name0, tint = 0xffffff, name = T.real(name0)) => T.mat('t' + name + tint, { map: T[name], color: tint });
 })();
 
-
 </script>
 <script>
 // =====================================================================
@@ -548,6 +567,7 @@ TK.disposeRoom = function (root) {
     move:     { name: 'Lauftempo', model: 'boot', values: [['langsam', 0.6], ['mittel', 1], ['schnell', 1.4]], std: 1 },
     buzz:     { name: 'Vibration', model: 'bell', values: [['an', 1], ['aus', 0]], std: 0 },
     pose:     { name: 'Spielen im', model: 'stool', values: [['Stehen', 0], ['Sitzen', 0.45]], std: 0 },
+    sound:    { name: 'Ton', model: 'horn', values: [['laut', 1], ['leise', 0.35], ['aus', 0]], std: 0 },
     shadow:   { name: 'Schatten', model: 'lantern', values: [['an', 1], ['aus', 0]], std: 0 },
     palm:     { name: 'Geldtafel', model: 'glove', values: [['linke Hand', 0], ['rechte Hand', 1]], std: 0 },
   };
@@ -557,12 +577,228 @@ TK.disposeRoom = function (root) {
     label: k => DEF[k].values[idx(k)][0],
     factor: k => DEF[k].values[idx(k)][1],
     next(k) { data.set[k] = (idx(k) + 1) % DEF[k].values.length; save(); },
+    // Höhe in VR, mit dem rechten Stick verstellt (Meter über dem Boden)
+    get height() { return data.height || 0; },
+    set height(v) { data.height = Math.max(-0.7, Math.min(1.4, v)); },
+    save,
     // done = Zahl der geschafften Schwierigkeitsstufen je Level, runs = angefangene Spiele
     done: id => data.done[id] || 0,
     finish(id, diff) { data.done[id] = Math.max(data.done[id] || 0, diff + 1); save(); },
     run: (id, diff) => data.runs[id + ':' + diff] || null,
     setRun(id, diff, run) { if (run) data.runs[id + ':' + diff] = run; else delete data.runs[id + ':' + diff]; save(); },
   };
+})();
+
+</script>
+<script>
+// =====================================================================
+//  SOUNDS. Alles wird beim Start ausgerechnet, es gibt keine Audiodateien.
+//  TK.sound.play(name, ort, laut, tempo)   einmal abspielen, ort = Weltposition oder nichts
+//  TK.sound.hum(kanal, name, ort, laut)    Dauerton, jedes Bild aufrufen, sonst blendet er aus
+//  TK.sound.room(zeitalter)                Klangkulisse des Raums, null = Eingangshalle
+//  Neuer Sound: Eintrag in S (kurz) oder LOOPS (Dauerton). Lautstärke steht in der Schublade ("Ton").
+// =====================================================================
+(function () {
+  const SR = 32000, PI2 = Math.PI * 2;
+
+  // ---------- Werkzeugkasten ----------
+  let seed = 1;
+  const rnd = () => ((seed = seed * 16807 % 2147483647) / 2147483647);
+  const env = (t, a, d) => t < 0 ? 0 : t < a ? t / a : Math.exp(-(t - a) / d);
+  const hold = (t, a, b, r) => t < 0 ? 0 : t < a ? t / a : t < b ? 1 : Math.exp(-(t - b) / r);
+  const soft = x => Math.tanh(x);
+  // Filter: liefert je Aufruf tief (lp), band (bp) oder hoch (hp)
+  function filt(kind, q = 0.7) {
+    let lo = 0, bd = 0; const damp = 1 / q;
+    return (x, f) => { const k = 2 * Math.sin(Math.PI * Math.min(f, SR / 6.5) / SR); lo += k * bd; const hi = x - lo - damp * bd; bd += k * hi; return kind === 'lp' ? lo : kind === 'bp' ? bd : hi; };
+  }
+  const osc = (shape = 'sin') => { let p = 0; return f => { p += f / SR; p -= Math.floor(p); return shape === 'sin' ? Math.sin(p * PI2) : shape === 'saw' ? 2 * p - 1 : shape === 'sq' ? (p < 0.5 ? 1 : -1) : 1 - 4 * Math.abs(p - 0.5); }; };
+  // Sound = Dauer + Liste von Schichten, jede Schicht ist eine Fabrik für f(t)
+  const make = (dur, gain, ...layers) => () => {
+    const n = Math.ceil(dur * SR), out = new Float32Array(n), fs = layers.map(l => l());
+    for (let i = 0; i < n; i++) { const t = i / SR; let v = 0; for (const f of fs) v += f(t); out[i] = v; }
+    let max = 1e-6; for (const v of out) max = Math.max(max, Math.abs(v));
+    const tail = Math.min(n, SR * 0.02 | 0); for (let i = 0; i < n; i++) out[i] *= gain / max * Math.min(1, (n - i) / tail);
+    return out;
+  };
+  // fertige Schichten: Rauschen durch Filter, fallender Ton, Glocke, Trommel, Knistern
+  const noise = (kind, f0, f1, tf, a, d, g = 1, q = 0.9, at = 0) => () => { const F = filt(kind, q); return t => { t -= at; return t < 0 ? 0 : F(rnd() * 2 - 1, f1 + (f0 - f1) * Math.exp(-t / tf)) * env(t, a, d) * g; }; };
+  const tone = (shape, f0, f1, tf, a, d, g = 1, at = 0) => () => { const O = osc(shape); return t => { t -= at; return t < 0 ? 0 : O(f1 + (f0 - f1) * Math.exp(-t / tf)) * env(t, a, d) * g; }; };
+  const bell = (f, d, g = 1, at = 0, parts = [1, 2.76, 5.4, 8.9]) => () => { const O = parts.map(() => osc()); return t => { t -= at; if (t < 0) return 0; let v = 0; O.forEach((o, i) => { v += o(f * parts[i]) * Math.exp(-t / (d / (1 + i * 0.9))) / (1 + i * 1.1); }); return v * g * Math.min(1, t * 900); }; };
+  const horn = (f, at, len, g = 1, bright = 5) => () => { const O = [osc('saw'), osc('saw')], F = filt('lp', 1.1); return t => { t -= at; if (t < 0) return 0; const e = hold(t, 0.05, len, 0.09), v = 1 + Math.sin(t * 34) * 0.004 * Math.min(1, t * 3); return F((O[0](f * v) + O[1](f * 1.004 * v)) * 0.5, f * (1.2 + bright * e)) * e * g; }; };
+  const fmZap = (c0, c1, tf, ratio, depth, a, d, g = 1, at = 0) => () => { const C = osc(), M = osc(); return t => { t -= at; if (t < 0) return 0; const f = c1 + (c0 - c1) * Math.exp(-t / tf); return C(Math.max(20, f + M(f * ratio) * f * depth)) * env(t, a, d) * g; }; };
+  const crackle = (rate, d, g = 1, f = 3200) => () => { const F = filt('bp', 1.4); let e = 0; return t => { if (rnd() < rate / SR) e = 0.4 + rnd(); e *= 0.994; return F((rnd() * 2 - 1) * e, f) * Math.exp(-t / d) * g; }; };
+  const boomL = (f, d, g = 1, at = 0) => () => { const O = osc(), L = filt('lp'); return t => { t -= at; if (t < 0) return 0; return soft((O(f * (0.45 + 1.4 * Math.exp(-t / 0.05))) * 1.5 + L(rnd() * 2 - 1, 180 + 2600 * Math.exp(-t / 0.09)) * 1.6) * env(t, 0.002, d)) * g; }; };
+  const metal = (list, d, g = 1, at = 0) => () => { const O = list.map(() => osc()); return t => { t -= at; if (t < 0) return 0; let v = 0; O.forEach((o, i) => { v += o(list[i]) * Math.exp(-t / (d / (1 + i * 0.35))); }); return v / list.length * g * Math.min(1, t * 1500); }; };
+  const notes = (list, step, d, g, shape = 'tri', at = 0) => () => { const ps = list.map((f, i) => [osc(shape), osc(), f, at + i * step]); return t => { let v = 0; for (const [o, o2, f, a] of ps) if (f && t >= a) v += (o(f) * 0.6 + o2(f * 2) * 0.25) * env(t - a, 0.006, d); return v * g; }; };
+
+  // ---------- kurze Sounds ----------
+  const S = {
+    // Bedienung
+    tick:    make(0.05, 0.10, tone('sin', 1900, 1500, 0.01, 0.001, 0.010)),
+    click:   make(0.12, 0.30, tone('tri', 900, 600, 0.01, 0.001, 0.022), noise('hp', 3000, 3000, 1, 0.0005, 0.006, 0.4)),
+    button:  make(0.20, 0.45, tone('sin', 260, 120, 0.02, 0.001, 0.035), noise('bp', 1800, 900, 0.02, 0.0005, 0.012, 0.9), noise('bp', 2600, 2600, 1, 0.0005, 0.008, 0.45, 1.2, 0.075)),
+    error:   make(0.34, 0.34, tone('sq', 196, 185, 0.1, 0.004, 0.06, 0.6), tone('sq', 155, 146, 0.1, 0.004, 0.09, 0.6, 0.12), noise('lp', 500, 200, 0.1, 0.002, 0.05, 0.3)),
+    item:    make(0.30, 0.34, notes([660, 990], 0.07, 0.07, 1), noise('bp', 1400, 900, 0.02, 0.001, 0.02, 0.5)),
+    drawer:  make(0.52, 0.42, noise('bp', 420, 900, 0.25, 0.09, 0.16, 1.4, 1.1), noise('bp', 240, 240, 1, 0.02, 0.2, 0.8, 2), tone('sin', 170, 90, 0.03, 0.001, 0.05, 0.9, 0.36)),
+    page:    make(0.40, 0.34, noise('hp', 1800, 4200, 0.12, 0.10, 0.06), noise('bp', 2600, 5200, 0.05, 0.02, 0.03, 0.8, 1, 0.20)),
+    pause:   make(0.42, 0.34, notes([587, 440, 330], 0.08, 0.09, 1)),
+    resume:  make(0.42, 0.34, notes([330, 440, 587], 0.08, 0.09, 1)),
+    door:    make(1.10, 0.50, () => { const O = osc('saw'), F = filt('bp', 5); return t => F(O(62 + Math.sin(t * 9) * 14 + t * 20) + (rnd() - 0.5) * 0.6, 520 + Math.sin(t * 13) * 180) * hold(t, 0.1, 0.55, 0.06) * 0.7; }, boomL(70, 0.12, 0.9, 0.72), noise('bp', 900, 400, 0.03, 0.001, 0.05, 0.7, 1, 0.72)),
+    portal:  make(1.60, 0.46, noise('bp', 300, 3200, 0.7, 0.55, 0.35, 1.1, 2.2), () => { const a = osc(), b = osc(), c = osc(); return t => { const f = 180 * Math.pow(2, t * 1.4); return (a(f) + b(f * 1.5) * 0.7 + c(f * 2.01) * 0.5) * hold(t, 0.5, 0.8, 0.25) * 0.35; }; }, bell(1318, 0.5, 0.35, 0.95), bell(1976, 0.5, 0.25, 1.05)),
+
+    // Kaufen, Verkaufen, Aufstellen
+    buy:     make(0.75, 0.50, metal([2093, 3140, 4980, 6200], 0.10, 0.8), metal([2637, 3950, 6270], 0.12, 0.8, 0.075), metal([3136, 4700, 7450], 0.20, 1, 0.16), tone('sin', 200, 95, 0.03, 0.001, 0.06, 0.9, 0.02), noise('hp', 5000, 5000, 1, 0.001, 0.02, 0.3)),
+    slot:    make(0.95, 0.50, boomL(95, 0.09, 0.9), noise('bp', 700, 300, 0.02, 0.001, 0.05, 0.8), notes([523, 659, 784, 1047], 0.075, 0.18, 0.55, 'tri', 0.16)),
+    sell:    make(0.80, 0.46, ...[0, 0.06, 0.13, 0.19, 0.27, 0.36].map((t, i) => metal([2300 + i * 190, 3500 + i * 130, 5600], 0.07, 0.8 - i * 0.06, t)), noise('bp', 600, 300, 0.05, 0.002, 0.05, 0.7)),
+    grab:    make(0.22, 0.36, noise('bp', 700, 1700, 0.06, 0.02, 0.04, 1, 1.2), tone('sin', 210, 330, 0.05, 0.002, 0.04, 0.6)),
+    launch:  make(0.80, 0.50, noise('bp', 500, 2300, 0.16, 0.07, 0.20, 1.5, 1.5), noise('lp', 300, 700, 0.2, 0.03, 0.16, 0.8), tone('sin', 120, 420, 0.25, 0.02, 0.16, 0.5)),
+    place:   make(0.85, 0.80, boomL(82, 0.13, 1), noise('bp', 1300, 380, 0.03, 0.001, 0.05, 1.1), noise('lp', 900, 300, 0.12, 0.02, 0.18, 0.45, 0.8, 0.03), ...[0.10, 0.16, 0.21, 0.29].map((t, i) => noise('bp', 1500 + i * 500, 900, 0.02, 0.0008, 0.012, 0.32, 1.6, t))),
+
+    // Wellen und Spielverlauf
+    wave_mittelalter: make(2.10, 0.62, horn(146.8, 0, 0.42, 1), horn(220, 0.50, 0.95, 1), horn(110, 0.50, 0.95, 0.6, 3), boomL(62, 0.22, 0.7), boomL(62, 0.3, 0.8, 0.50)),
+    wave_gegenwart:   make(2.10, 0.42, () => { const a = osc('saw'), b = osc('saw'), F = filt('lp', 1.2); return t => { const f = 300 + 330 * Math.min(1, Math.sin(Math.min(1, t / 1.7) * Math.PI) * 1.15); return F(a(f) + b(f * 1.006), 1700) * hold(t, 0.08, 1.6, 0.18) * 0.5; }; }, boomL(60, 0.2, 0.6)),
+    wave_zukunft:     make(1.90, 0.46, ...[0, 0.34, 0.68].map(at => () => { const a = osc('sq'), b = osc('saw'), F = filt('lp', 2.5); return t => { t -= at; return t < 0 ? 0 : F(a(277) * 0.5 + b(415.3) * 0.5, 600 + 2600 * Math.exp(-t / 0.08)) * hold(t, 0.006, 0.17, 0.05); }; }), tone('sin', 70, 45, 0.3, 0.01, 0.5, 0.9)),
+    wavedone: make(1.50, 0.50, notes([523, 659, 784, 1047, 1319], 0.095, 0.26, 0.8), bell(2093, 0.5, 0.22, 0.42), notes([262, 330, 392], 0.0, 0.5, 0.35, 'tri', 0.38)),
+    win:     make(3.40, 0.62, horn(261.6, 0, 0.16, 0.8), horn(261.6, 0.22, 0.12, 0.8), horn(261.6, 0.40, 0.12, 0.8), horn(349.2, 0.58, 0.40, 0.8), horn(329.6, 1.05, 0.22, 0.8), horn(392, 1.33, 1.2, 0.8), horn(523.3, 1.33, 1.2, 0.6), horn(329.6, 1.33, 1.2, 0.5), boomL(65, 0.25, 0.6, 0.58), boomL(65, 0.4, 0.8, 1.33), bell(1568, 0.8, 0.2, 1.4), bell(2093, 0.8, 0.2, 1.6)),
+    lose:    make(2.80, 0.60, horn(220, 0, 0.42, 0.8, 3), horn(207.7, 0.52, 0.42, 0.8, 3), horn(174.6, 1.04, 0.42, 0.8, 3), horn(146.8, 1.56, 0.85, 0.9, 2.5), boomL(48, 0.6, 0.9, 1.56), noise('lp', 500, 120, 0.4, 0.05, 0.5, 0.5, 0.8, 1.56)),
+    castlehit: make(1.10, 0.85, boomL(58, 0.26, 1), noise('bp', 900, 260, 0.08, 0.001, 0.12, 0.9), crackle(140, 0.4, 0.9, 1300), metal([311, 466, 740], 0.35, 0.35, 0.02)),
+
+    // Gegner besiegt
+    die_mittelalter: make(0.62, 0.44, metal([1180, 1790, 2630, 3910], 0.08, 1), metal([890, 1420, 3300], 0.07, 0.8, 0.10), metal([1050, 2210], 0.05, 0.5, 0.19), tone('saw', 170, 90, 0.07, 0.004, 0.05, 0.45), noise('lp', 700, 250, 0.06, 0.001, 0.05, 0.6)),
+    die_gegenwart:   make(0.46, 0.42, () => { const O = osc('saw'), F = filt('bp', 2.4); return t => F(O(150 - t * 150) + (rnd() - 0.5) * 0.8, 620 - t * 500) * env(t, 0.012, 0.07); }, noise('lp', 800, 200, 0.05, 0.001, 0.06, 0.7, 0.8, 0.10), tone('sin', 120, 60, 0.05, 0.001, 0.06, 0.8, 0.10)),
+    die_zukunft:     make(0.60, 0.40, fmZap(1500, 110, 0.10, 1.41, 1.6, 0.002, 0.14), crackle(260, 0.2, 0.7, 4200), tone('sq', 320, 55, 0.12, 0.002, 0.13, 0.3)),
+
+    // Schüsse Mittelalter
+    bow:      make(0.26, 0.34, tone('tri', 320, 150, 0.02, 0.001, 0.04), noise('bp', 2600, 1200, 0.05, 0.004, 0.05, 0.8, 1.2)),
+    cannon:   make(0.90, 0.72, boomL(66, 0.18, 1), noise('hp', 1200, 1200, 1, 0.0005, 0.02, 0.5)),
+    frost:    make(0.55, 0.34, bell(1760, 0.14, 0.7), bell(2349, 0.16, 0.6, 0.04), noise('hp', 5200, 3800, 0.1, 0.02, 0.09, 0.6)),
+    ballista: make(0.62, 0.62, tone('tri', 150, 62, 0.04, 0.001, 0.09), noise('bp', 900, 300, 0.03, 0.001, 0.05, 1), noise('bp', 1800, 700, 0.12, 0.03, 0.12, 0.8, 1.4), tone('saw', 95, 70, 0.1, 0.002, 0.12, 0.35)),
+    magic:    make(0.75, 0.46, () => { const F = filt('bp', 1.6); let g = 1; return t => { if (rnd() < 0.006) g = rnd() * 1.4; return F((rnd() * 2 - 1) * g, 2400 + Math.sin(t * 70) * 1100) * env(t, 0.003, 0.12); }; }, tone('saw', 1500, 210, 0.05, 0.002, 0.10, 0.35), bell(1175, 0.3, 0.4), bell(1760, 0.3, 0.3, 0.05)),
+    roar:     make(1.70, 0.72, () => { const a = osc('saw'), b = osc('saw'), F = filt('bp', 1.5), G = filt('lp'); return t => { const w = Math.min(1, t / 0.18), f = 68 + 52 * Math.sin(Math.min(1, t / 1.3) * Math.PI) + Math.sin(t * 150) * 7; return soft((F(a(f) + b(f * 1.51) * 0.7 + (rnd() * 2 - 1) * 0.9, 420 + 620 * Math.sin(Math.min(1, t / 1.25) * Math.PI)) * 1.6 + G(a(f * 0.5) * 0.4, 200)) * hold(t, 0.14, 0.85, 0.22) * w); }; }),
+    flame:    make(1.15, 0.50, noise('bp', 500, 1100, 0.3, 0.09, 0.42, 1.2, 0.8), noise('lp', 260, 420, 0.4, 0.06, 0.45, 1), crackle(120, 0.9, 0.5, 2200)),
+    // Schüsse Gegenwart
+    mg:       make(0.24, 0.36, ...[0, 0.055].map(t => noise('bp', 2100, 500, 0.02, 0.0004, 0.018, 1, 0.8, t)), tone('sin', 190, 80, 0.02, 0.0005, 0.03, 0.8), tone('sin', 190, 80, 0.02, 0.0005, 0.03, 0.8, 0.055)),
+    howitzer: make(0.95, 0.76, boomL(58, 0.20, 1), noise('hp', 1500, 900, 0.05, 0.0004, 0.03, 0.8), metal([1450, 2300], 0.05, 0.25, 0.16)),
+    cryo:     make(0.55, 0.32, noise('hp', 3600, 2600, 0.2, 0.03, 0.15, 1), noise('bp', 1200, 2400, 0.2, 0.02, 0.10, 0.5, 2)),
+    mortar:   make(0.75, 0.70, tone('sin', 210, 88, 0.05, 0.002, 0.13), noise('bp', 620, 260, 0.05, 0.001, 0.08, 1.1, 1.2), noise('hp', 2500, 1500, 0.1, 0.01, 0.10, 0.25)),
+    rail:     make(1.05, 0.62, tone('saw', 90, 2600, 0.30, 0.02, 0.05, 0.25), noise('hp', 2500, 900, 0.06, 0.0004, 0.05, 1), fmZap(3200, 90, 0.07, 0.5, 1.2, 0.0006, 0.16, 1), boomL(75, 0.12, 0.7), metal([1870, 2790, 4410], 0.40, 0.25, 0.03)),
+    heligun:  make(0.14, 0.26, noise('bp', 1900, 600, 0.015, 0.0004, 0.016, 1, 0.8), tone('sin', 170, 90, 0.015, 0.0005, 0.022, 0.8)),
+    rocket:   make(0.85, 0.44, noise('bp', 700, 1900, 0.2, 0.03, 0.25, 1.2, 0.9), noise('hp', 2600, 1200, 0.1, 0.001, 0.05, 0.5)),
+    rotorstart: make(1.50, 0.44, () => { const F = filt('lp'); let p = 0; return t => { p += (4 + 13 * Math.min(1, t / 1.0)) / SR; const c = p % 1; return F(rnd() * 2 - 1, 380 + 300 * t) * Math.exp(-c * 6) * hold(t, 0.3, 1.0, 0.25) * 2; }; }),
+    // Schüsse Zukunft
+    laser:    make(0.24, 0.30, tone('saw', 2300, 420, 0.04, 0.001, 0.05, 0.6), tone('sin', 3100, 700, 0.04, 0.001, 0.05)),
+    plasma:   make(0.62, 0.48, fmZap(520, 95, 0.10, 1.5, 0.9, 0.004, 0.16), noise('lp', 1500, 300, 0.1, 0.004, 0.12, 0.7), tone('sin', 110, 60, 0.1, 0.002, 0.15, 0.8)),
+    kryo:     make(0.52, 0.30, tone('sin', 880, 1760, 0.12, 0.01, 0.12), tone('sin', 1320, 2640, 0.12, 0.01, 0.10, 0.6), noise('hp', 6000, 4500, 0.1, 0.02, 0.10, 0.4)),
+    lasermortar: make(0.80, 0.50, tone('saw', 130, 620, 0.16, 0.01, 0.12, 0.5), tone('sin', 90, 45, 0.08, 0.002, 0.18, 1), fmZap(900, 240, 0.15, 2, 0.5, 0.004, 0.14, 0.5)),
+    plasmarocket: make(0.55, 0.38, fmZap(700, 1500, 0.15, 0.5, 0.5, 0.004, 0.10, 0.5), noise('bp', 900, 2600, 0.12, 0.01, 0.14, 1, 1.2)),
+    dronezap: make(0.16, 0.20, tone('saw', 3400, 1100, 0.03, 0.001, 0.03, 0.6), tone('sin', 2500, 900, 0.03, 0.001, 0.04)),
+    dronestart: make(1.20, 0.34, () => { const a = osc('saw'), b = osc('saw'), F = filt('bp', 1.8); return t => { const f = 90 + 240 * (1 - Math.exp(-t / 0.3)); return F(a(f) + b(f * 1.02), f * 4) * hold(t, 0.1, 0.75, 0.2); }; }, notes([880, 1175, 1568], 0.09, 0.08, 0.3)),
+
+    // Einschläge
+    arrowhit: make(0.14, 0.24, noise('bp', 1500, 600, 0.02, 0.0005, 0.018, 1), tone('sin', 240, 130, 0.02, 0.0005, 0.02, 0.7)),
+    icehit:   make(0.42, 0.26, ...[0, 0.03, 0.055, 0.09].map((t, i) => bell(2500 + i * 530, 0.07, 0.7, t)), noise('hp', 5000, 5000, 1, 0.001, 0.03, 0.5)),
+    zaphit:   make(0.22, 0.24, fmZap(2600, 300, 0.03, 1.7, 1.4, 0.0005, 0.05), crackle(300, 0.08, 0.5, 5000)),
+    boom:     make(1.15, 0.78, boomL(54, 0.24, 1), crackle(170, 0.35, 0.7, 1700), noise('lp', 420, 130, 0.3, 0.03, 0.30, 0.6)),
+    boomsmall: make(0.62, 0.52, boomL(84, 0.12, 1), crackle(120, 0.15, 0.6, 2300)),
+    plasmahit: make(0.70, 0.52, boomL(72, 0.13, 0.8), fmZap(1300, 120, 0.12, 1.5, 1, 0.001, 0.15, 0.8)),
+    strike:   make(1.00, 0.66, tone('saw', 2200, 160, 0.10, 0.001, 0.15, 0.6), boomL(60, 0.2, 1, 0.03), noise('hp', 3000, 1400, 0.1, 0.001, 0.12, 0.5)),
+  };
+
+  // ---------- Dauertöne: Ende wird in den Anfang geblendet, damit man keine Naht hört ----------
+  const loop = (dur, gain, ...layers) => () => {
+    const x = 0.4, long = make(dur + x, gain, ...layers)(), n = dur * SR | 0, m = x * SR | 0, out = long.slice(0, n);
+    for (let i = 0; i < m; i++) { const k = i / m; out[i] = long[i] * Math.sqrt(k) + long[n + i] * Math.sqrt(1 - k); }
+    return out;
+  };
+  const wind = (f, g) => () => { const F = filt('bp', 0.8); return t => F(rnd() * 2 - 1, f * (1 + 0.45 * Math.sin(t * 0.9) + 0.25 * Math.sin(t * 2.3))) * g * (0.7 + 0.3 * Math.sin(t * 0.7)); };
+  const fire = g => () => { const L = filt('lp'), F = filt('bp', 1.6); let e = 0; return t => { if (rnd() < 9 / SR) e = 0.5 + rnd() * 1.5; e *= 0.9965; return (L(rnd() * 2 - 1, 210 + 60 * Math.sin(t * 5)) * 0.9 + F((rnd() * 2 - 1) * e, 2100) * 0.9) * g; }; };
+  const drone = (list, g) => () => { const O = list.map(() => osc()); return t => { let v = 0; O.forEach((o, i) => { v += o(list[i]) * (0.6 + 0.4 * Math.sin(t * (0.5 + i * 0.23) + i)); }); return v / list.length * g; }; };
+  const LOOPS = {
+    amb_halle:       loop(7, 0.16, fire(0.8), wind(260, 0.5)),
+    amb_mittelalter: loop(8, 0.20, fire(1), wind(330, 0.35)),
+    amb_gegenwart:   loop(8, 0.08, drone([50, 100, 150.5, 200], 0.35), wind(180, 0.6), () => { const F = filt('lp'); return t => F(rnd() * 2 - 1, 240) * (0.5 + 0.5 * Math.sin(t * 0.785 - 1.5)) * 0.9; }),
+    amb_zukunft:     loop(8, 0.09, drone([55, 82.5, 110.3, 164.8, 220.5], 0.9), wind(520, 0.25), () => { const o = osc(); return t => { const k = t % 4; return k < 0.5 ? o(k < 0.1 ? 1320 : 990) * Math.exp(-(k % 0.1) / 0.03) * 0.05 : 0; }; }),
+    wings:     loop(1.94, 0.30, () => { const F = filt('bp', 0.9), L = filt('lp'); return t => { const k = (t * 6.5 / PI2) % 1, e = Math.pow(Math.max(0, Math.sin(k * Math.PI)), 3); return (F(rnd() * 2 - 1, 280 + 520 * e) + L(rnd() * 2 - 1, 160) * 0.8) * e; }; }),
+    rotor:     loop(2, 0.30, () => { const F = filt('lp', 1.1), G = filt('bp', 1.2), O = osc('saw'); return t => { const c = (t * 13) % 1; return F(rnd() * 2 - 1, 620) * Math.exp(-c * 6) * 1.6 + G(O(110), 480) * 0.10; }; }),
+    dronehum:  loop(2, 0.14, () => { const O = [osc('saw'), osc('saw'), osc('saw')], F = filt('bp', 1.3); return t => F(O[0](331) + O[1](344) + O[2](357.5), 1150 + 160 * Math.sin(t * PI2)) * (0.85 + 0.15 * Math.sin(t * PI2 * 4)); }),
+  };
+  // gelegentliche Geräusche des Raums: [Name, frühestens, spätestens in Sekunden]
+  Object.assign(S, {
+    bird:  make(0.75, 0.13, ...[0, 0.16, 0.30, 0.52].map((at, i) => () => { const o = osc(); return t => { t -= at; return t < 0 || t > 0.12 ? 0 : o(2700 + i * 260 + Math.sin(t * 90) * 420 + t * 3500) * Math.sin(t / 0.12 * Math.PI); }; })),
+    crow:  make(0.85, 0.13, ...[0, 0.38].map(at => () => { const o = osc('saw'), F = filt('bp', 2.2); return t => { t -= at; return t < 0 || t > 0.27 ? 0 : F(o(430 - t * 260 + Math.sin(t * 380) * 30) + (rnd() - 0.5) * 0.5, 1350) * Math.sin(Math.min(1, t / 0.27) * Math.PI); }; })),
+    car:   make(3.0, 0.07, () => { const F = filt('lp'), o = osc('saw'); return t => { const e = Math.pow(Math.sin(Math.min(1, t / 3) * Math.PI), 2); return (F(rnd() * 2 - 1, 300 + 500 * e) + o(78 - t * 6) * 0.15) * e; }; }),
+    beep:  make(0.5, 0.06, notes([1175, 1568, 1175], 0.09, 0.05, 1, 'sin')),
+  });
+  const EXTRA = { mittelalter: [['bird', 7, 18], ['crow', 14, 34]], gegenwart: [['car', 12, 28], ['bird', 10, 26]], zukunft: [['beep', 6, 16]], halle: [] };
+  // Mindestabstand gleicher Sounds in Sekunden, damit viele Türme nicht zu Lärm werden
+  const GAP = { tick: 0.05, bow: 0.05, mg: 0.06, laser: 0.05, heligun: 0.05, dronezap: 0.05, arrowhit: 0.04, zaphit: 0.05, icehit: 0.06, boom: 0.07, boomsmall: 0.06, plasmahit: 0.06, castlehit: 0.12 };
+
+  // ---------- Abspielen ----------
+  let ctx = null, master = null, era = 'halle', muted = false, ready = false;
+  const bufs = {}, last = {}, hums = {}, voices = [], queue = [], next = [];
+  const vol = () => TK.settings ? TK.settings.factor('sound') : 1;
+  const pick = n => S[n] ? n : S[n + '_' + era] ? n + '_' + era : null;
+  function buffer(n) {
+    if (bufs[n]) return bufs[n];
+    const f = S[n] || LOOPS[n]; if (!f) return null;
+    seed = 1 + n.length * 7919 + n.charCodeAt(0) * 104729; const d = f(), b = ctx.createBuffer(1, d.length, SR); b.copyToChannel(d, 0);
+    return (bufs[n] = b);
+  }
+  function place(p, x) { if (p.positionX) { p.positionX.value = x.x; p.positionY.value = x.y; p.positionZ.value = x.z; } else p.setPosition(x.x, x.y, x.z); }
+  function chain(pos, gain) {
+    const g = ctx.createGain(); g.gain.value = gain;
+    if (!pos) { g.connect(master); return { g, p: null }; }
+    const p = ctx.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 1.4; p.rolloffFactor = 0.8; place(p, pos); g.connect(p); p.connect(master);
+    return { g, p };
+  }
+  const A = TK.sound = {
+    names: S, loops: LOOPS, rate: SR,
+    // Browser erlauben Ton erst nach einem Klick oder Tastendruck
+    unlock() {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+        try { ctx = new AC(); } catch (e) { return; }
+        const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.connect(ctx.destination);
+        master = ctx.createGain(); master.gain.value = vol(); master.connect(comp); ready = true;
+        // Sounds nach und nach ausrechnen, damit nichts ruckelt
+        queue.push('amb_' + era, 'button', 'click', 'buy', 'launch', 'place', 'grab', 'error', 'portal', 'tick', ...Object.keys(S));
+      }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    },
+    play(name, pos, v = 1, rate = 1) {
+      if (!ready || muted || !name || !vol()) return;
+      const n = pick(name), now = ctx.currentTime; if (!n || now - (last[n] || -9) < (GAP[n] || 0.03)) return;
+      last[n] = now; for (let i = voices.length - 1; i >= 0; i--) if (voices[i] < now) voices.splice(i, 1);
+      if (voices.length > 26) return;                // genug gleichzeitig, auch wegen der Leistung
+      const b = buffer(n); if (!b) return;
+      const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = rate * (pos ? 0.94 + Math.random() * 0.12 : 1);
+      const c = chain(pos, v); s.connect(c.g); s.start(); voices.push(now + b.duration);
+      s.onended = () => { s.disconnect(); c.g.disconnect(); if (c.p) c.p.disconnect(); };
+    },
+    hum(key, name, pos, v = 1) {
+      if (!ready || !vol()) return;
+      let h = hums[key]; if (h && h.name !== name) { stop(key); h = null; }
+      if (!h) { const b = buffer(name); if (!b) return; const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; h = hums[key] = { name, s, ...chain(pos, 0) }; s.connect(h.g); s.start(); }
+      h.want = v; h.seen = true; if (h.p && pos) place(h.p, pos);
+    },
+    room(id) { era = id || 'halle'; next.length = 0; for (const [n, a, b] of EXTRA[era]) next.push({ n, a, b, t: a * Math.random() + 2 }); if (ready) queue.unshift('amb_' + era); },
+    // einmal pro Bild: Ohr an den Kopf setzen, Dauertöne nachführen
+    frame(camera, dt, quiet) {
+      if (!ready) return;
+      if (queue.length) buffer(queue.shift());
+      muted = quiet; const m = quiet ? 0 : vol(); master.gain.value += (m - master.gain.value) * Math.min(1, dt * 8);
+      const l = ctx.listener; camera.getWorldPosition(P); camera.getWorldDirection(D);
+      if (l.positionX) { l.positionX.value = P.x; l.positionY.value = P.y; l.positionZ.value = P.z; l.forwardX.value = D.x; l.forwardY.value = D.y; l.forwardZ.value = D.z; } else { l.setPosition(P.x, P.y, P.z); l.setOrientation(D.x, D.y, D.z, 0, 1, 0); }
+      A.hum('room', 'amb_' + era, null, 1);
+      for (const x of next) if (!quiet && (x.t -= dt) <= 0) { x.t = x.a + Math.random() * (x.b - x.a); A.play(x.n, P.clone().add(new THREE.Vector3(Math.random() * 6 - 3, 1, -3)), 1); }
+      for (const k in hums) { const h = hums[k], w = h.seen ? h.want : 0; h.g.gain.value += (w - h.g.gain.value) * Math.min(1, dt * 5); if (!h.seen && h.g.gain.value < 0.004) stop(k); else h.seen = false; }
+    },
+    info: () => ({ state: ctx && ctx.state, ready, bufs: Object.keys(bufs).length, voices: voices.length, hums: Object.keys(hums), era, queue: queue.length }),
+  };
+  const P = window.THREE && new THREE.Vector3(), D = window.THREE && new THREE.Vector3();
+  function stop(k) { const h = hums[k]; try { h.s.stop(); } catch (e) { /* schon aus */ } h.s.disconnect(); h.g.disconnect(); if (h.p) h.p.disconnect(); delete hums[k]; }
+  if (window.addEventListener) for (const e of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(e, () => A.unlock(), { passive: true });
 })();
 
 </script>
@@ -964,27 +1200,140 @@ TK.disposeRoom = function (root) {
     },
   };
 
+  // ================= GROSSE TÜRME: GEGENWART =================
+  Object.assign(gegenwart, {
+    siege() {                                      // Mörser: steiles Rohr auf Drehplatte im Sandsackring
+      const g = new THREE.Group(), od = C(0x4b5638);
+      B(g, 0.176, 0.016, 0.176, 0, 0, 0, TM('tiles'), 10); sacks(g, 0.072, 0.016, 2); B(g, 0.12, 0.014, 0.12, 0, 0.016, 0, TM('steel'), 12);
+      for (let i = 0; i < 4; i++) { const x = -0.045 + (i % 2) * 0.018, z = -0.05 + (i >> 1) * 0.018; B(g, 0.012, 0.032, 0.012, x, 0.03, z, od); B(g, 0.008, 0.01, 0.008, x, 0.062, z, C(brass)); }
+      B(g, 0.036, 0.024, 0.026, 0.05, 0.03, -0.046, TM('crate'), 14);
+      const head = new THREE.Group(); head.position.y = 0.03; g.add(head);
+      for (const q of [0, Math.PI / 4]) R(head, 0.082, 0.012, 0.082, 0, 0, 0, C(iron), 0, q);
+      for (const q of [0, Math.PI / 4]) { R(head, 0.048, 0.15, 0.048, 0, 0.028, 0.026, od, 0.42, q); R(head, 0.056, 0.02, 0.056, 0, 0.142, 0.052, C(gun), 0.42, q); R(head, 0.058, 0.016, 0.058, 0, 0.052, 0.008, C(gun), 0.42, q); }
+      R(head, 0.03, 0.006, 0.03, 0, 0.1665, 0.0605, C(0x0c0c0e), 0.42, 0.785);
+      for (const x of [-1, 1]) { R(head, 0.009, 0.115, 0.009, x * 0.034, 0.012, 0.062, C(grey), -0.42, 0, x * 0.2); B(head, 0.012, 0.012, 0.05, x * 0.034, 0.012, -0.01, C(iron)); R(head, 0.004, 0.026, 0.026, x * 0.034, 0.05, 0.026, C(0xd9a520), 0.785); }
+      B(head, 0.05, 0.03, 0.014, 0, 0.012, -0.036, od); B(head, 0.014, 0.012, 0.016, 0.026, 0.09, 0.012, C(gun)); B(head, 0.01, 0.006, 0.003, 0.026, 0.093, 0.0215, glow('visier', 0x8fe0ff, 0x3a90b0));
+      g.userData.head = head; return g;
+    },
+    arcane() {                                     // Railgun: lange Doppelschiene auf Betonturm mit Kondensatoren
+      const g = new THREE.Group(), l = glow('railblau', 0x5ab8ff, 0x1a70e0), w = C(0xd8dde2);
+      B(g, 0.176, 0.018, 0.176, 0, 0, 0, TM('tiles'), 10); for (const q of [0, Math.PI / 4]) R(g, 0.1, 0.1, 0.1, 0, 0.018, 0, TM('plaster', 0xc4beb0), 0, q, 0, 8); B(g, 0.126, 0.012, 0.126, 0, 0.118, 0, C(iron));
+      quad((x, z) => { B(g, 0.022, 0.07, 0.022, x * 0.066, 0.018, z * 0.066, C(grey)); B(g, 0.024, 0.008, 0.024, x * 0.066, 0.05, z * 0.066, l); B(g, 0.01, 0.014, 0.01, x * 0.066, 0.088, z * 0.066, C(brass)); }); for (let i = 0; i < 4; i++) B(g, 0.02, 0.013, 0.002, -0.03 + i * 0.02, 0.092, 0.0755, i % 2 ? C(gun) : C(0xe0b030));
+      const head = new THREE.Group(); head.position.y = 0.13; g.add(head);
+      B(head, 0.07, 0.016, 0.07, 0, 0, 0, C(iron)); for (const x of [-1, 1]) R(head, 0.012, 0.05, 0.05, x * 0.036, 0.012, -0.004, C(grey), 0, 0, x * -0.12); B(head, 0.054, 0.044, 0.09, 0, 0.026, -0.03, w); B(head, 0.06, 0.012, 0.05, 0, 0.066, -0.036, C(iron)); B(head, 0.032, 0.032, 0.02, 0, 0.032, -0.082, C(gun));
+      for (const x of [-1, 1]) { B(head, 0.011, 0.03, 0.2, x * 0.017, 0.032, 0.098, C(iron)); B(head, 0.004, 0.006, 0.196, x * 0.0095, 0.045, 0.098, l); B(head, 0.015, 0.036, 0.018, x * 0.018, 0.029, 0.192, w); }
+      for (let i = 0; i < 5; i++) { B(head, 0.05, 0.007, 0.01, 0, 0.061, 0.03 + i * 0.034, w); B(head, 0.05, 0.007, 0.01, 0, 0.025, 0.03 + i * 0.034, w); } B(head, 0.018, 0.016, 0.034, 0, 0.078, -0.02, C(gun)); B(head, 0.01, 0.008, 0.003, 0, 0.082, -0.0015, l);
+      for (const x of [-1, 1]) R(head, 0.007, 0.007, 0.05, x * 0.032, 0.014, -0.05, C(0xc2561e), 0.5);
+      g.userData.head = head; return g;
+    },
+    flyer() {                                      // Helikopterstation: Landeplatz mit Hangar, Radar und Befeuerung
+      const g = new THREE.Group(), red = glow('rotlicht', 0xff4a3a, 0xc01810), lamp = glow('laterne', 0xffe6a8, 0xd09a30), white = C(0xe8e3d0);
+      B(g, 0.178, 0.03, 0.178, 0, 0, 0, TM('plaster', 0xb0aba0), 8); B(g, 0.18, 0.006, 0.18, 0, 0.026, 0, C(iron));
+      for (const q of [0, Math.PI / 4]) { R(g, 0.112, 0.008, 0.112, -0.018, 0.03, 0.018, C(iron), 0, q); R(g, 0.1, 0.0095, 0.1, -0.018, 0.03, 0.018, white, 0, q); R(g, 0.09, 0.011, 0.09, -0.018, 0.03, 0.018, C(iron), 0, q); }
+      for (const x of [-1, 1]) B(g, 0.01, 0.0125, 0.056, -0.018 + x * 0.018, 0.03, 0.018, white); B(g, 0.03, 0.0125, 0.01, -0.018, 0.03, 0.018, white);
+      quad((x, z) => { B(g, 0.008, 0.012, 0.008, x * 0.082, 0.032, z * 0.082, C(gun)); B(g, 0.007, 0.006, 0.007, x * 0.082, 0.044, z * 0.082, x * z > 0 ? red : lamp); });
+      B(g, 0.06, 0.06, 0.048, 0.054, 0.03, -0.062, TM('plaster', 0xc4beb0), 8); B(g, 0.066, 0.008, 0.054, 0.054, 0.09, -0.062, C(iron)); B(g, 0.044, 0.018, 0.003, 0.054, 0.062, -0.037, lamp); B(g, 0.004, 0.02, 0.03, 0.0855, 0.058, -0.062, lamp); for (let i = 0; i < 3; i++) B(g, 0.014, 0.018, 0.014, -0.07 + i * 0.018, 0.032, -0.074, i === 1 ? C(0xb23a2e) : C(0x4b5638));
+      B(g, 0.05, 0.004, 0.022, -0.05, 0.05, -0.074, C(grey)); B(g, 0.004, 0.09, 0.004, 0.078, 0.098, -0.078, C(gun)); R(g, 0.003, 0.014, 0.03, 0.078, 0.166, -0.062, C(0xe0641c));
+      const head = new THREE.Group(); head.position.set(0.046, 0.098, -0.062); g.add(head); B(head, 0.01, 0.02, 0.01, 0, 0, 0, C(gun)); R(head, 0.05, 0.026, 0.006, 0, 0.02, 0.006, C(0xd8dde2), -0.3); B(head, 0.012, 0.01, 0.018, 0, 0.026, -0.008, C(iron)); B(head, 0.005, 0.005, 0.016, 0, 0.03, 0.014, red);
+      g.userData.head = head; g.userData.spin = true; return g;
+    },
+  });
+  function helicopter() {                          // schaut nach +z. rotor dreht um y, tail um x
+    const g = new THREE.Group(), cm = TM('camo'), k = C(gun), gl = C(0x8fd0ea);
+    B(g, 0.056, 0.05, 0.09, 0, -0.03, 0.01, cm, 9); R(g, 0.05, 0.034, 0.036, 0, -0.026, 0.066, gl, 0.35); B(g, 0.046, 0.016, 0.04, 0, -0.034, 0.066, cm, 9); B(g, 0.052, 0.022, 0.026, 0, -0.008, 0.046, gl); B(g, 0.04, 0.02, 0.06, 0, 0.02, -0.004, cm, 9);
+    for (const x of [-1, 1]) { B(g, 0.014, 0.018, 0.05, x * 0.026, 0.016, -0.008, C(0x4b5638)); B(g, 0.009, 0.009, 0.004, x * 0.026, 0.02, -0.035, C(0xe0641c)); B(g, 0.05, 0.005, 0.022, x * 0.046, -0.014, 0.004, C(0x4b5638)); for (const q of [0, Math.PI / 4]) R(g, 0.014, 0.014, 0.044, x * 0.064, -0.032, 0.006, k, 0, 0, q); B(g, 0.006, 0.005, 0.1, x * 0.028, -0.052, 0.006, k); for (const z of [-0.018, 0.034]) R(g, 0.004, 0.022, 0.004, x * 0.026, -0.05, z, k, 0, 0, x * 0.2); }
+    B(g, 0.02, 0.02, 0.115, 0, -0.002, -0.088, cm, 9); R(g, 0.007, 0.05, 0.026, 0, 0.002, -0.146, cm, -0.35, 0, 0, 9); B(g, 0.05, 0.004, 0.016, 0, 0.004, -0.126, C(0x4b5638)); B(g, 0.012, 0.012, 0.022, 0, -0.04, 0.078, k); B(g, 0.005, 0.005, 0.03, 0, -0.038, 0.096, k); B(g, 0.006, 0.006, 0.006, 0, 0.05, -0.152, glow('rotlicht', 0xff4a3a, 0xc01810)); B(g, 0.012, 0.016, 0.012, 0, 0.04, 0.002, k);
+    const rotor = new THREE.Group(); rotor.position.set(0, 0.056, 0.002); g.add(rotor); B(rotor, 0.018, 0.008, 0.018, 0, -0.002, 0, k); for (const q of [0, Math.PI / 2]) R(rotor, 0.27, 0.003, 0.013, 0, 0.002, 0, C(0x3a3a3e), 0, q); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; R(rotor, 0.018, 0.0034, 0.0134, Math.cos(a) * 0.126, 0.002, Math.sin(a) * 0.126, C(0xe0b030), 0, -a); }
+    const tail = new THREE.Group(); tail.position.set(0.012, 0.034, -0.15); g.add(tail); for (const q of [0, Math.PI / 2]) R(tail, 0.003, 0.056, 0.007, 0, -0.028, 0, C(0x3a3a3e), q); B(tail, 0.007, 0.007, 0.007, 0, -0.0035, 0, k);
+    g.userData = { rotor, tail }; g.traverse(o => { o.castShadow = true; }); return g;
+  }
+
+  // ================= GROSSE TÜRME: ZUKUNFT =================
+  Object.assign(zukunft, {
+    siege() {                                      // Lasermörser: gespreizte Fokusarme um eine Energiekugel
+      const g = new THREE.Group(), l = plattform(g, 'orange', 0xffa03a, 0xd06010), w = TM('white'), d = C(0x2c3344), m = C(0x56607a);
+      for (const q of [0, Math.PI / 4]) R(g, 0.092, 0.024, 0.092, 0, 0.042, 0, d, 0, q);
+      const head = new THREE.Group(); head.position.y = 0.068; g.add(head); for (const q of [0, Math.PI / 4]) R(head, 0.078, 0.014, 0.078, 0, 0, 0, m, 0, q);
+      for (const x of [-1, 1]) { B(head, 0.018, 0.062, 0.05, x * 0.05, 0.004, -0.006, w, 9); B(head, 0.004, 0.034, 0.02, x * 0.0605, 0.018, -0.006, l); for (const q of [0, Math.PI / 4]) R(head, 0.01, 0.03, 0.03, x * 0.044, 0.042, -0.006, d, q); }
+      const b = new THREE.Group(); b.position.set(0, 0.055, 0); b.rotation.x = 0.5; head.add(b);          // schräg gestelltes Rohr, wird mit dem Kopf verschmolzen
+      for (const q of [0, Math.PI / 4]) { R(b, 0.056, 0.08, 0.056, 0, -0.03, 0, w, 0, q, 0, 9); R(b, 0.064, 0.01, 0.064, 0, 0.002, 0, l, 0, q); R(b, 0.066, 0.012, 0.066, 0, 0.044, 0, d, 0, q); R(b, 0.034, 0.006, 0.034, 0, 0.055, 0, l, 0, q); R(b, 0.03, 0.03, 0.03, 0, 0.074, 0, l, q, q); }
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.785, x = Math.cos(a), z = Math.sin(a); R(b, 0.011, 0.066, 0.011, x * 0.036, 0.05, z * 0.036, m, z * 0.28, 0, -x * 0.28); R(b, 0.009, 0.026, 0.009, x * 0.041, 0.106, z * 0.041, l, -z * 0.5, 0, x * 0.5); }
+      B(head, 0.04, 0.034, 0.02, 0, 0.008, -0.046, d); B(head, 0.026, 0.006, 0.004, 0, 0.022, -0.0575, l);
+      g.userData.head = head; return g;
+    },
+    arcane() {                                     // Plasma-Raketenwerfer: Werferblock mit sechs Rohren auf Gelenkarm
+      const g = new THREE.Group(), l = plattform(g, 'magenta', 0xff5ad0, 0xc01890), w = TM('white'), d = C(0x2c3344), m = C(0x56607a);
+      B(g, 0.06, 0.06, 0.06, 0, 0.042, 0, d); for (const q of [0, Math.PI / 4]) { R(g, 0.05, 0.075, 0.05, 0, 0.06, 0, w, 0, q, 0, 9); R(g, 0.056, 0.007, 0.056, 0, 0.1, 0, l, 0, q); }
+      const head = new THREE.Group(); head.position.y = 0.138; g.add(head); B(head, 0.05, 0.014, 0.05, 0, 0, 0, d); for (const x of [-1, 1]) B(head, 0.012, 0.048, 0.034, x * 0.062, 0.008, 0, m); B(head, 0.13, 0.012, 0.03, 0, 0.008, 0, m);
+      const b = new THREE.Group(); b.position.set(0, 0.05, 0); b.rotation.x = -0.38; head.add(b); B(b, 0.106, 0.066, 0.106, 0, -0.03, 0, w, 9); B(b, 0.11, 0.01, 0.07, 0, 0.034, -0.01, d); B(b, 0.07, 0.004, 0.01, 0, 0.0435, 0.01, l); B(b, 0.098, 0.058, 0.008, 0, -0.026, 0.054, d); B(b, 0.09, 0.05, 0.01, 0, -0.022, -0.056, m);
+      for (let i = 0; i < 6; i++) { const x = (i % 3 - 1) * 0.032, y = i > 2 ? 0.0 : -0.026; R(b, 0.023, 0.023, 0.006, x, y + 0.0015, 0.058, m); B(b, 0.014, 0.014, 0.014, x, y + 0.006, 0.056, l); B(b, 0.008, 0.008, 0.012, x, y + 0.009, 0.061, w, 9); } for (const x of [-1, 1]) B(b, 0.003, 0.008, 0.08, x * 0.0545, 0, 0, l);
+      B(head, 0.004, 0.04, 0.004, 0.05, 0.056, -0.02, m); B(head, 0.009, 0.009, 0.009, 0.05, 0.094, -0.02, l);
+      g.userData.head = head; return g;
+    },
+    flyer() {                                      // Drohnenschwarm: Wabenturm mit Startklappen und Sendering
+      const g = new THREE.Group(), l = plattform(g, 'gruen', 0x5affa0, 0x18c060), w = TM('white'), d = C(0x2c3344), m = C(0x56607a);
+      for (const [r, h, y, c] of [[0.1, 0.03, 0.042, d], [0.088, 0.036, 0.072, w], [0.094, 0.006, 0.106, l], [0.088, 0.036, 0.112, w], [0.094, 0.01, 0.146, d], [0.06, 0.02, 0.156, m]]) for (const q of [0, Math.PI / 4]) R(g, r * 0.92, h, r * 0.92, 0, y, 0, c, 0, q, 0, 9);
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, x = Math.cos(a), z = Math.sin(a), up = i % 2 ? 0.118 : 0.078; R(g, 0.004, 0.022, 0.024, x * 0.0415, up, z * 0.0415, d, 0, -a); R(g, 0.005, 0.005, 0.018, x * 0.043, up + 0.003, z * 0.043, l, 0, -a); R(g, 0.022, 0.003, 0.026, x * 0.054, up - 0.002, z * 0.054, m, 0, -a, 0.15); }
+      const head = new THREE.Group(); head.position.y = 0.178; g.add(head); B(head, 0.012, 0.05, 0.012, 0, 0, 0, m); B(head, 0.02, 0.02, 0.02, 0, 0.05, 0, l); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; R(head, 0.038, 0.006, 0.008, Math.cos(a) * 0.044, 0.026, Math.sin(a) * 0.044, i % 2 ? l : w, 0, -a + Math.PI / 2, 0, 9); } for (const q of [0, Math.PI / 2]) R(head, 0.088, 0.004, 0.004, 0, 0.027, 0, m, 0, q);
+      g.userData.head = head; g.userData.spin = true; return g;
+    },
+  });
+  function combatDrone() {                         // fanA und fanB sind die beiden Rotorpaare
+    const g = new THREE.Group(), w = TM('white'), d = C(0x2c3344), l = glow('gruen', 0x5affa0, 0x18c060);
+    B(g, 0.03, 0.016, 0.044, 0, -0.008, 0, w, 10); B(g, 0.022, 0.008, 0.03, 0, 0.007, -0.003, d); B(g, 0.02, 0.006, 0.004, 0, -0.003, 0.0225, l); B(g, 0.006, 0.006, 0.02, 0, -0.013, 0.022, d); B(g, 0.004, 0.003, 0.024, 0, 0.0145, -0.003, l);
+    for (const x of [-1, 1]) R(g, 0.006, 0.005, 0.078, 0, 0, 0, d, 0, x * 0.785);
+    const mk = s => { const f = new THREE.Group(); g.add(f); return f; }, fanA = mk(), fanB = mk();
+    quad((x, z) => { const p = [x * 0.03, z * 0.03]; for (const q of [0, Math.PI / 4]) R(g, 0.027, 0.005, 0.027, p[0], 0.002, p[1], d, 0, q); B(g, 0.014, 0.0065, 0.014, p[0], 0.0022, p[1], l); });
+    B(fanA, 0.05, 0.0015, 0.004, 0, 0.012, -0.003, d); B(fanB, 0.004, 0.0015, 0.05, 0, 0.0135, -0.003, d);
+    g.userData = { fanA, fanB }; g.traverse(o => { o.castShadow = true; }); return g;
+  }
+
+  // ================= GROSSE TÜRME: MITTELALTER =================
+  // Einfache Fassung aus Quadern. visuals.js ersetzt sie durch die runden Modelle der anderen Ritter-Türme.
+  Object.assign(mittelalter, {
+    siege() { const g = new THREE.Group(), w = TM('tableWood'); B(g, 0.16, 0.06, 0.16, 0, 0, 0, TM('stone'), 24); const head = new THREE.Group(); head.position.y = 0.06; g.add(head); B(head, 0.02, 0.06, 0.03, 0, 0, 0, w, 12); B(head, 0.024, 0.02, 0.16, 0, 0.06, 0.02, w, 12); for (const x of [-1, 1]) R(head, 0.08, 0.012, 0.014, x * 0.045, 0.066, 0.07, w, 0, x * 0.5, 0, 12); B(head, 0.006, 0.006, 0.13, 0, 0.082, 0.04, C(0xdfe4ea)); g.userData.head = head; return g; },
+    arcane() { const g = new THREE.Group(), s = TM('stone', 0xb8a8d8), l = glow('magie', 0xb06aff, 0x6a20d0); B(g, 0.15, 0.03, 0.15, 0, 0, 0, s, 24); B(g, 0.09, 0.17, 0.09, 0, 0.03, 0, s, 24); B(g, 0.13, 0.02, 0.13, 0, 0.2, 0, TM('roofBlue'), 40); const head = new THREE.Group(); head.position.y = 0.24; g.add(head); R(head, 0.045, 0.045, 0.045, 0, 0, 0, l, 0.6, 0.78); g.userData.head = head; g.userData.spin = true; return g; },
+    flyer() { const g = new THREE.Group(); B(g, 0.16, 0.05, 0.16, 0, 0, 0, TM('stone', 0x8a8078), 24); B(g, 0.11, 0.09, 0.11, 0, 0.05, 0, TM('stone', 0x8a8078), 24); B(g, 0.15, 0.02, 0.15, 0, 0.14, 0, TM('tableWood'), 12); const head = new THREE.Group(); head.position.y = 0.16; g.add(head); for (const x of [-1, 0, 1]) B(head, 0.026, 0.034, 0.026, x * 0.03, 0, x ? 0.01 : -0.02, C(0xb23a2e)); g.userData.head = head; g.userData.spin = true; return g; },
+  });
+  function dragon() {                              // bewegliche Teile: Flügel, Schwanz, Hals mit Kopf, Kiefer
+    const g = new THREE.Group(), r = C(0xa82c24), y = C(0xe0a83a), dk = C(0x5a1814);
+    B(g, 0.05, 0.05, 0.13, 0, -0.025, 0, r); B(g, 0.036, 0.01, 0.12, 0, -0.03, 0, y); const mk = (x, y0, z) => { const q = new THREE.Group(); q.position.set(x, y0, z); g.add(q); return q; };
+    const wingL = mk(-0.02, 0.015, 0.02), wingR = mk(0.02, 0.015, 0.02), tail = mk(0, 0, -0.06), head = mk(0, 0.01, 0.06), jaw = mk(0, 0.02, 0.13);
+    for (const [q, s] of [[wingL, -1], [wingR, 1]]) { B(q, 0.2, 0.004, 0.1, s * 0.1, 0, -0.02, dk); B(q, 0.21, 0.01, 0.012, s * 0.105, 0, 0.03, r); }
+    B(tail, 0.028, 0.028, 0.07, 0, -0.014, -0.035, r); B(tail, 0.016, 0.016, 0.08, 0, -0.008, -0.105, r); B(tail, 0.04, 0.005, 0.03, 0, -0.002, -0.155, dk); B(head, 0.026, 0.03, 0.06, 0, -0.01, 0.03, r); B(head, 0.036, 0.024, 0.06, 0, 0.008, 0.08, r); for (const x of [-1, 1]) { B(head, 0.006, 0.02, 0.006, x * 0.012, 0.032, 0.058, y); B(head, 0.004, 0.006, 0.008, x * 0.019, 0.02, 0.082, glow('drachenauge', 0xffd040, 0xe09010)); } B(jaw, 0.03, 0.006, 0.04, 0, -0.006, 0.01, r);
+    g.userData = { wingL, wingR, tail, head, jaw }; g.traverse(o => { o.castShadow = true; }); return g;
+  }
+
   // Name, Beschreibung und Schussfarbe je Zeitalter. muzzle = Höhe, aus der geschossen wird.
-  // Kosten, Schaden und Reichweite stehen in config.js (TK.TOWERS) und sind überall gleich.
+  // sfx = Schussgeräusch, hit = Einschlag (Namen in sounds.js). flyer: unit = Modell des Fliegers, pivots = seine beweglichen Teile.
+  // Kosten, Schaden und Reichweite stehen in config.js (TK.TOWERS).
   TK.TOWER_SKINS = {
     mittelalter: {
-      archer: { name: 'Bogenturm', desc: 'Schnelle Pfeile, gut gegen einzelne Ritter.', model: mittelalter.archer, muzzle: 0.24, shot: 0x6b4a2b },
-      cannon: { name: 'Kanonenturm', desc: 'Langsam, trifft aber mehrere Ritter auf einmal.', model: mittelalter.cannon, muzzle: 0.14, shot: 0x1d1d22 },
-      frost:  { name: 'Frostturm', desc: 'Verlangsamt getroffene Ritter.', model: mittelalter.frost, muzzle: 0.24, shot: 0xbff0ff, glow: true },
+      archer: { name: 'Bogenturm', desc: 'Schnelle Pfeile, gut gegen einzelne Ritter.', model: mittelalter.archer, sfx: 'bow', hit: 'arrowhit', muzzle: 0.24, shot: 0x6b4a2b },
+      cannon: { name: 'Kanonenturm', desc: 'Langsam, trifft aber mehrere Ritter auf einmal.', model: mittelalter.cannon, sfx: 'cannon', hit: 'boom', muzzle: 0.14, shot: 0x1d1d22 },
+      frost:  { name: 'Frostturm', desc: 'Verlangsamt getroffene Ritter.', model: mittelalter.frost, sfx: 'frost', hit: 'icehit', muzzle: 0.24, shot: 0xbff0ff, glow: true },
+      siege:  { name: 'Ballista', desc: 'Riesiger Bolzen, durchschlägt mehrere Ritter hintereinander.', model: mittelalter.siege, sfx: 'ballista', hit: 'arrowhit', muzzle: 0.13, shot: 0x6b4a2b },
+      arcane: { name: 'Magierturm', desc: 'Blitze springen von Ritter zu Ritter.', model: mittelalter.arcane, sfx: 'magic', hit: 'zaphit', muzzle: 0.29, shot: 0xb070ff, glow: true },
+      flyer:  { name: 'Drachenturm', desc: 'Ein Drache kreist über dem Tisch und speit Feuer.', model: mittelalter.flyer, sfx: 'roar', hit: 'boomsmall', muzzle: 0.2, shot: 0xff8a2a, glow: true, unit: dragon, pivots: ['wingL', 'wingR', 'tail', 'head', 'jaw'] },
     },
     gegenwart: {
-      archer: { name: 'MG-Turm', desc: 'Schießt schnell, gut gegen einzelne Soldaten.', model: gegenwart.archer, muzzle: 0.24, shot: 0xffd070, glow: true },
-      cannon: { name: 'Geschütz', desc: 'Langsam, trifft aber mehrere Soldaten auf einmal.', model: gegenwart.cannon, muzzle: 0.12, shot: 0x2b2b30 },
-      frost:  { name: 'Kältewerfer', desc: 'Verlangsamt getroffene Soldaten.', model: gegenwart.frost, muzzle: 0.2, shot: 0xbff0ff, glow: true },
+      archer: { name: 'MG-Turm', desc: 'Schießt schnell, gut gegen einzelne Soldaten.', model: gegenwart.archer, sfx: 'mg', hit: 'arrowhit', muzzle: 0.24, shot: 0xffd070, glow: true },
+      cannon: { name: 'Geschütz', desc: 'Langsam, trifft aber mehrere Soldaten auf einmal.', model: gegenwart.cannon, sfx: 'howitzer', hit: 'boom', muzzle: 0.12, shot: 0x2b2b30 },
+      frost:  { name: 'Kältewerfer', desc: 'Verlangsamt getroffene Soldaten.', model: gegenwart.frost, sfx: 'cryo', hit: 'icehit', muzzle: 0.2, shot: 0xbff0ff, glow: true },
+      siege:  { name: 'Mörser', desc: 'Sehr weiter Steilschuss mit großer Explosion, aber blind direkt vor sich.', model: gegenwart.siege, sfx: 'mortar', hit: 'boom', muzzle: 0.17, shot: 0x4b5638 },
+      arcane: { name: 'Railgun', desc: 'Durchschlägt alles auf einer langen Linie.', model: gegenwart.arcane, sfx: 'rail', hit: 'zaphit', muzzle: 0.18, shot: 0x6ac0ff, glow: true },
+      flyer:  { name: 'Helikopterstation', desc: 'Ein Kampfhubschrauber jagt Soldaten auf dem ganzen Tisch.', model: gegenwart.flyer, sfx: 'rotorstart', hit: 'boomsmall', muzzle: 0.2, shot: 0xffd070, glow: true, unit: helicopter, pivots: ['rotor', 'tail'] },
     },
     zukunft: {
-      archer: { name: 'Laserturm', desc: 'Schnelle Laserblitze, gut gegen einzelne Roboter.', model: zukunft.archer, muzzle: 0.225, shot: 0xff5a6e, glow: true },
-      cannon: { name: 'Plasmawerfer', desc: 'Langsam, trifft aber mehrere Roboter auf einmal.', model: zukunft.cannon, muzzle: 0.11, shot: 0xc9a8ff, glow: true },
-      frost:  { name: 'Kryofeld', desc: 'Verlangsamt getroffene Roboter.', model: zukunft.frost, muzzle: 0.22, shot: 0xa8f4ff, glow: true },
+      archer: { name: 'Laserturm', desc: 'Schnelle Laserblitze, gut gegen einzelne Roboter.', model: zukunft.archer, sfx: 'laser', hit: 'zaphit', muzzle: 0.225, shot: 0xff5a6e, glow: true },
+      cannon: { name: 'Plasmawerfer', desc: 'Langsam, trifft aber mehrere Roboter auf einmal.', model: zukunft.cannon, sfx: 'plasma', hit: 'plasmahit', muzzle: 0.11, shot: 0xc9a8ff, glow: true },
+      frost:  { name: 'Kryofeld', desc: 'Verlangsamt getroffene Roboter.', model: zukunft.frost, sfx: 'kryo', hit: 'icehit', muzzle: 0.22, shot: 0xa8f4ff, glow: true },
+      siege:  { name: 'Lasermörser', desc: 'Markiert ein fernes Ziel, dann schlägt ein Strahl von oben ein. Blind direkt vor sich.', model: zukunft.siege, sfx: 'lasermortar', hit: 'strike', muzzle: 0.21, shot: 0xffa03a, glow: true },
+      arcane: { name: 'Plasma-Raketenwerfer', desc: 'Salven aus drei lenkenden Plasmaraketen.', model: zukunft.arcane, sfx: 'plasmarocket', hit: 'plasmahit', muzzle: 0.21, shot: 0xff5ad0, glow: true },
+      flyer:  { name: 'Drohnenschwarm', desc: 'Vier Kampfdrohnen verfolgen Roboter auf dem ganzen Tisch.', model: zukunft.flyer, sfx: 'dronestart', hit: 'zaphit', muzzle: 0.2, shot: 0x5affa0, glow: true, unit: combatDrone, pivots: ['fanA', 'fanB'] },
     },
   };
 })();
-
 
 </script>
 <script>
@@ -1129,7 +1478,8 @@ TK.disposeRoom = function (root) {
     TK.models.knight = TK.models[e.enemy]; TK.models.castle = TK.models[e.castle];
     for (const k in TK.TOWERS) {
       const s = TK.TOWER_SKINS[id][k];
-      Object.assign(TK.TOWERS[k], { name: s.name, desc: s.desc, shot: s.shot, glow: !!s.glow, muzzle: s.muzzle });
+      const own = TK.TOWERS[k].era; if (own) { for (const e in own) for (const p in own[e]) delete TK.TOWERS[k][p]; Object.assign(TK.TOWERS[k], { projectile: k === 'flyer' ? 'air' : '' }, own[id]); }
+      Object.assign(TK.TOWERS[k], { name: s.name, desc: s.desc, shot: s.shot, glow: !!s.glow, muzzle: s.muzzle, sfx: s.sfx, hit: s.hit, unit: s.unit, pivots: s.pivots });
       TK.models[k] = s.model;
     }
     ['knight', 'scout', 'heavy'].forEach((k, i) => { [TK.ENEMIES[k].armor, TK.ENEMIES[k].cloth] = e.colors[i]; });
@@ -1227,7 +1577,6 @@ TK.disposeRoom = function (root) {
     return g;
   };
 })();
-
 
 </script>
 <script>
@@ -1484,6 +1833,7 @@ TK.disposeRoom = function (root) {
     B.marker.visible = true;
   };
   B.showRange = function (p, range) {
+    if (range > 4) { B.rangeRing.visible = false; return; }   // Flieger erreichen den ganzen Tisch
     B.rangeRing.position.set(p.x, B.top + 0.012, p.z);
     B.rangeRing.scale.setScalar(range);
     B.rangeRing.visible = true;
@@ -1507,9 +1857,9 @@ TK.disposeRoom = function (root) {
     { id: 'archer', kind: 'tower', model: () => TK.models.archer(), scale: 1.6 },
     { id: 'cannon', kind: 'tower', model: () => TK.models.cannon(), scale: 1.6 },
     { id: 'frost',  kind: 'tower', model: () => TK.models.frost(),  scale: 1.6 },
-    { id: 'lock1', kind: 'locked', label: ['Ballista', 'bald'], model: () => TK.models.crate() },
-    { id: 'lock2', kind: 'locked', label: ['Magierturm', 'bald'], model: () => TK.models.crate() },
-    { id: 'lock3', kind: 'locked', label: ['Mauer', 'bald'], model: () => TK.models.crate() },
+    { id: 'siege',  kind: 'tower', model: () => TK.models.siege(),  scale: 1.45 },
+    { id: 'arcane', kind: 'tower', model: () => TK.models.arcane(), scale: 1.35 },
+    { id: 'flyer',  kind: 'tower', model: () => TK.models.flyer(),  scale: 1.45 },
     { id: 'wave',  kind: 'action', label: ['Welle', 'starten'], model: () => TK.models.horn(), scale: 1.3,
       desc: 'Blase ins Horn: die nächste Welle Ritter marschiert los.' },
     { id: 'slot', kind: 'action', label: () => ['Turmplatz +1', TK.slotPrice()], model: () => TK.models.deed(), scale: 1.2,
@@ -1848,7 +2198,6 @@ TK.disposeRoom = function (root) {
   };
 })();
 
-
 </script>
 <script>
 // =====================================================================
@@ -1889,7 +2238,7 @@ TK.disposeRoom = function (root) {
         });
       };
       col(50, 'VR-Brille', [['Greiftaste halten (nah am Tisch)', 'Turm nehmen, zielen, loslassen'], ['Zeigefinger-Taste', 'mit dem Laser wählen und kaufen'], ['Linker Stick', 'laufen'],
-        ['Rechter Stick', 'drehen'], ['Linke Handfläche ansehen', 'zeigt Gold, Burg und Welle'], ['A  /  B', 'Welle starten  /  Tempo'], ['X', 'Pause'], ['Knöpfe am Tablett', 'anzielen oder mit der Hand drücken']]);
+        ['Rechter Stick', 'drehen, hoch/runter = Höhe'], ['Linke Handfläche ansehen', 'zeigt Gold, Burg und Welle'], ['A  /  B', 'Welle starten  /  Tempo'], ['X', 'Pause'], ['Knöpfe am Tablett', 'anzielen oder mit der Hand drücken']]);
       col(790, 'PC', [['W A S D', 'laufen'], ['Shift', 'rennen'], ['Maus', 'umschauen'], ['Linksklick oder E', 'kaufen, Turm nehmen, hinschießen'],
         ['Rechtsklick', 'Turm zurückstellen'], ['P', 'Pause'], ['Esc', 'Maus freigeben']]);
     }), 0, 0, 0.045);
@@ -1910,7 +2259,7 @@ TK.disposeRoom = function (root) {
       const tag = T.tag(dw - 0.03, 0.11, () => [def.name, TK.settings.label(k)]);
       tag.mesh.position.set(x, 0.1, -0.31); tag.mesh.rotation.x = -0.75; drawer.drawerObj.add(tag.mesh);
       const it = { key: k, mesh, home, tag, held: false,
-        toggle() { TK.settings.next(k); tag.redraw(); act.setting(k); } };
+        toggle() { TK.settings.next(k); if (TK.sound) TK.sound.play('item'); tag.redraw(); act.setting(k); } };
       it.ui = { hint: () => `${def.name}: ${TK.settings.label(k)}  [Klick: ändern]`, use: () => { it.spin = 1; it.toggle(); } };
       it.hit = addHit(drawer.drawerObj, dw - 0.05, 0.12, 0.3, x, 0.1, -0.2, it.ui);
       H.items.push(it);
@@ -1960,7 +2309,7 @@ TK.disposeRoom = function (root) {
     function button(x, z, w, color, lines, hint, use, lab) {
       TK.box(base, w + 0.02, 0.012, 0.1, x, 0.02, z, C(0x2b2b30));
       const cap = TK.box(tray, w, 0.03, 0.08, x, 0.03, z, C(color));
-      const b = { x, z, w, cap, press: 0, tray, ui: { hint, use: () => { b.press = 1; use(); } } };
+      const b = { x, z, w, cap, press: 0, tray, ui: { hint, use: () => { b.press = 1; if (TK.sound) TK.sound.play('button', b.cap.getWorldPosition(new THREE.Vector3())); use(); } } };
       addHit(tray, w + 0.02, 0.05, 0.1, x, 0.04, z, b.ui);
       b.ui.hover = on => { b.hot = on; };
       dyn(tray, T.tag(lab.w, lab.w * 0.34, lines), lab.x, 0.022, lab.z, -Math.PI / 2);
@@ -2062,6 +2411,7 @@ TK.disposeRoom = function (root) {
     ['Ziel', 'Gegner laufen vom Tor über den Weg zu deiner Burg.', 'Jeder, der ankommt, kostet sie Leben.', `Halte ${TK.WAVES} Wellen durch, um die nächste Stufe freizuschalten.`],
     ['Türme', 'Kauf Türme am Regal. Sie landen auf der Ablage am Tisch.', 'Geh nah heran, nimm sie und ziel auf ein freies Feld.', 'Zwischen den Wellen kannst du sie auch umstellen.'],
     ['Turmarten', 'Oben links im Regal: schnell, gegen einzelne Gegner.', 'Oben in der Mitte: langsam, trifft mehrere auf einmal.', 'Oben rechts: bremst die Gegner ab.'],
+    ['Große Türme', 'Mittlere Reihe links: sehr weite Schüsse gegen Gruppen.', 'Mitte: starke Spezialwaffe. Rechts: Flieger, die überall angreifen.', 'Je teurer, desto mehr Schaden auf einem einzigen Turmplatz.'],
     ['Gold', 'Besiegte Gegner und geschaffte Wellen bringen Gold.', 'Es passt nur eine begrenzte Zahl Türme auf den Tisch.', 'Weitere Turmplätze kaufst du am Tablett oder am Regal.'],
   ];
 })();
@@ -2170,7 +2520,7 @@ TK.disposeRoom = function (root) {
     TK.bake(dr);
     dyn(dr, T.tag(0.6, 0.18, ['Einstellungen']), 0, 0, 0.05);
     const drawer = { drawerObj: dr };
-    addHit(dr, w, h, 0.04, 0, 0, 0.03, { above: 1.5, hint: () => 'Einstellungen: Schublade auf oder zu', use: () => { drawer.isOpen = !drawer.isOpen; } });
+    addHit(dr, w, h, 0.04, 0, 0, 0.03, { above: 1.5, hint: () => 'Einstellungen: Schublade auf oder zu', use: () => { drawer.isOpen = !drawer.isOpen; if (TK.sound) TK.sound.play('drawer'); } });
     TK.fillDrawer(H, drawer, act);
     colliders.push({ x0: -W / 2, z0: -1.2 - SH.w / 2 - 0.05, x1: -W / 2 + Dp + 0.05, z1: -1.2 + SH.w / 2 + 0.05 });
     TK.bake(fixed);
@@ -2321,6 +2671,235 @@ TK.disposeRoom = function (root) {
 </script>
 <script>
 // =====================================================================
+//  ARSENAL: Waffen der großen Türme und alles, was fliegt.
+//  combat.js ruft fire() und update() auf, die Werte stehen in config.js.
+//
+//  projectile:  'bolt'   Ballista, durchschlägt mehrere Gegner
+//               'shell'  Mörser, hoher Bogen auf eine vorausberechnete Stelle
+//               'chain'  Blitz, springt von Gegner zu Gegner
+//               'rail'   sofortiger Schuss durch alle Gegner auf einer Linie
+//               'rocket' Salve lenkender Raketen
+//               'air'    der Turm schickt Flieger los (def.air)
+//  Fliegerarten: 'dragon' Feueratem, 'heli' Bordkanone und Raketen, 'drone' Laser
+// =====================================================================
+(function () {
+  const B = TK.board, UP = new THREE.Vector3(0, 1, 0);
+  const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+  const snd = (n, p, v, r) => { if (TK.sound) TK.sound.play(n, p, v, r); };
+  const angle = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+  TK.Arsenal = function (scene, C, SC) {
+    const a = V(), b = V(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), col = new THREE.Color(), sc = V();
+    // Effekt-Haken: das Grafikpaket ersetzt ihn durch Rauch, Feuer und Funken
+    C.fx = C.fx || ((kind, p, r, color) => { if (kind === 'boom') C.puff(p, color, 10); });
+    const fx = (...x) => C.fx(...x);
+
+    // ---------- Strahlen: alle in einem Zeichenaufruf ----------
+    const MAXB = 220, beams = [];
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), MAXB);
+    mesh.frustumCulled = false; mesh.count = 0; mesh.renderOrder = 7; mesh.userData.live = 1;
+    for (let i = 0; i < MAXB; i++) mesh.setColorAt(i, col.set(0xffffff));
+    scene.add(mesh);
+    const beam = this.beam = (p, z, color, w, life) => { if (beams.length < MAXB) beams.push({ p: p.clone(), z: z.clone(), color, w, life, t: life }); };
+    const ray = (p, z, color, w, life) => { beam(p, z, color, w * 2.6, life); beam(p, z, 0xffffff, w, life * 0.8); };
+    function zigzag(p, z, color, w, life) {          // gezackter Blitz
+      const n = Math.max(3, Math.round(p.distanceTo(z) / 0.05)); let from = p.clone();
+      for (let i = 1; i <= n; i++) { const to = p.clone().lerp(z, i / n); if (i < n) to.add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.06)); ray(from, to, color, w, life * (0.7 + Math.random() * 0.5)); from = to; }
+    }
+
+    // ---------- Hilfen ----------
+    const muzzle = t => t.pos.clone().setY(t.pos.y + t.def.muzzle * SC);
+    const chest = e => e.pos.clone().setY(e.pos.y + 0.055 * e.def.scale);
+    const flat = (p, z) => Math.hypot(p.x - z.x, p.z - z.z);
+    const alive = () => C.enemies.filter(e => !e.dead && e.placed);
+    // Flächenschaden: in der Mitte voll, am Rand noch 40 %
+    function blast(p, r, dmg, color, sound) {
+      for (const e of alive()) { const d = flat(e.pos, p); if (d <= r) C.damage(e, dmg * (1 - 0.6 * d / r)); }
+      fx('boom', p, r, color); snd(sound || 'boom', p);
+    }
+    const geo = {
+      bolt: new THREE.BoxGeometry(0.012, 0.012, 0.13), shell: new THREE.BoxGeometry(0.03, 0.03, 0.05),
+      rocket: new THREE.BoxGeometry(0.014, 0.014, 0.05),
+    };
+    const mats = {};
+    const mat = c => mats[c] || (mats[c] = new THREE.MeshBasicMaterial({ color: c }));
+    function shot(kind, t, from, last, target, move) {
+      const m = new THREE.Mesh(geo[kind], mat(t.def.shot)); m.scale.setScalar(SC); m.position.copy(from); scene.add(m);
+      const s = { m, t, kind, target, last: last.clone(), move, own: true }; C.shots.push(s); return s;
+    }
+
+    // ---------- Türme ----------
+    function bolt(t, e) {
+      const d = t.def, from = muzzle(t), aim = chest(e), dir = aim.clone().sub(from).setY(0).normalize(), hit = new Set(), far = d.range * 1.25;
+      const reach = Math.max(0.1, flat(aim, from)); let gone = 0;
+      shot('bolt', t, from, aim, e, function (dt) {
+        const step = d.speed * dt; gone += step;
+        const y = from.y + (aim.y - from.y) * Math.min(1, gone / reach);
+        a.set(from.x + dir.x * gone, y, from.z + dir.z * gone); b.copy(this.m.position); this.m.position.copy(a); this.m.lookAt(a.add(a.clone().sub(b)));
+        for (const x of alive()) if (!hit.has(x)) {  // Abstand zur Flugbahn dieses Bildes
+          const p = this.m.position, rx = x.pos.x - p.x, rz = x.pos.z - p.z, along = rx * dir.x + rz * dir.z;
+          if (along <= 0.05 && along >= -step - 0.05 && Math.abs(rx * dir.z - rz * dir.x) < 0.065) { hit.add(x); C.damage(x, d.dmg); fx('spark', chest(x), 0.05, 0xffe2b0); snd('arrowhit', x.pos); }
+        }
+        this.last.copy(this.m.position);
+        if (hit.size >= d.pierce || gone > far) this.done = true;
+      });
+      fx('muzzle', from, 0.05, 0xd8c8a0);
+    }
+    function shell(t, e) {
+      const d = t.def, from = muzzle(t), tf = 0.75 + flat(from, e.pos) * 0.45, to = V();
+      B.pointAt(Math.min(B.pathLen, e.d + e.def.speed * (e.slowT > 0 ? e.slowMul : 1) * tf), to); to.y = B.top + 0.02;
+      const high = 0.45 + flat(from, to) * 0.35; let k = 0;
+      shot('shell', t, from, to, e, function (dt) {
+        k += dt / tf; b.copy(this.m.position);
+        a.lerpVectors(from, to, Math.min(1, k)); a.y += Math.sin(Math.min(1, k) * Math.PI) * high; this.m.position.copy(a); this.m.lookAt(a.multiplyScalar(2).sub(b));
+        if (k < 1) return;
+        this.done = true;
+        if (d.strike) { ray(to.clone().setY(B.top + 1.7), to, d.shot, 0.016, 0.34); fx('strike', to, d.splash, d.shot); }   // Lasermörser: Strahl von oben
+        blast(to, d.splash, d.dmg, d.shot, d.hit);
+      });
+      fx('muzzle', from, 0.10, d.strike ? d.shot : 0xffb060);
+    }
+    function chain(t, e) {
+      const d = t.def, seen = new Set(); let from = muzzle(t), dmg = d.dmg;
+      for (let i = 0; e && i < d.jumps; i++) {
+        const p = chest(e); zigzag(from, p, d.shot, 0.0042, 0.24); seen.add(e); fx('spark', p, 0.07, d.shot);
+        const at = e.pos.clone(); C.damage(e, dmg); dmg *= 0.75; from = p;
+        e = alive().filter(x => !seen.has(x) && flat(x.pos, at) <= d.jump).sort((x, y) => flat(x.pos, at) - flat(y.pos, at))[0];
+      }
+      fx('muzzle', muzzle(t), 0.07, d.shot);
+    }
+    function rail(t, e) {
+      const d = t.def, from = muzzle(t), aim = chest(e), dir = aim.clone().sub(from).setY(0).normalize(), end = from.clone().addScaledVector(dir, d.range); end.y = aim.y;
+      from.addScaledVector(dir, 0.09);
+      for (const x of alive()) { const rx = x.pos.x - from.x, rz = x.pos.z - from.z, along = rx * dir.x + rz * dir.z; if (along > -0.05 && along < d.range && Math.abs(rx * dir.z - rz * dir.x) < 0.06) { fx('spark', chest(x), 0.10, d.shot); C.damage(x, d.dmg); } }
+      ray(from, end, d.shot, 0.007, 0.42); fx('rail', from, 0.1, d.shot, end);
+    }
+    function rocket(t, e, from, dir, dmg, splash, speed) {
+      const v = dir.clone().multiplyScalar(speed * 0.45); let life = 0;
+      return shot('rocket', t, from, chest(e), e, function (dt) {
+        life += dt;
+        if (this.target.dead) { const n = alive().sort((x, y) => flat(x.pos, this.m.position) - flat(y.pos, this.m.position))[0]; if (n) this.target = n; }
+        if (!this.target.dead) this.last.copy(chest(this.target));
+        a.subVectors(this.last, this.m.position); const dist = a.length(); a.normalize();
+        const sp = Math.min(speed, speed * (0.45 + life * 1.1)); v.normalize().lerp(a, Math.min(1, dt * (2 + life * 9))).normalize().multiplyScalar(sp);
+        this.m.position.addScaledVector(v, dt); this.m.lookAt(b.copy(this.m.position).add(v));
+        if (dist < Math.max(0.045, sp * dt * 1.2) || life > 4 || this.m.position.y < B.top) { this.done = true; blast(this.last.clone().setY(B.top + 0.02), splash, dmg, t.def.shot, t.def.hit || 'boomsmall'); }
+      });
+    }
+    const later = [];                                // Salven: nächste Rakete nach kurzer Pause
+    function salvo(t, e) {
+      for (let i = 0; i < t.def.salvo; i++) later.push({ in: i * 0.13, run: () => {
+        if (!C.towers.includes(t)) return;
+        if (e.dead) e = alive().filter(x => flat(x.pos, t.pos) < t.def.range * 1.2).sort((x, y) => y.d - x.d)[0] || e;
+        const yaw = t.mesh.rotation.y + t.head.rotation.y, side = (i - (t.def.salvo - 1) / 2) * 0.03, from = muzzle(t).add(V(Math.cos(yaw) * side, 0, -Math.sin(yaw) * side));
+        rocket(t, e, from, V(Math.sin(yaw) * 0.6 + side * 6, 1, Math.cos(yaw) * 0.6), t.def.dmg, t.def.splash, t.def.speed); fx('muzzle', from, 0.06, t.def.shot); snd(t.def.sfx, t.pos);
+      } });
+    }
+    // liefert true, wenn der Turm hier behandelt wird
+    this.fire = function (t, e) {
+      const k = t.def.projectile;
+      if (k === 'air') return true;
+      const f = { bolt, shell, chain, rail }[k];
+      if (f) { f(t, e); snd(t.def.sfx, t.pos); t.kick = 1; return true; }
+      if (k === 'rocket') { salvo(t, e); t.kick = 1; return true; }
+      return false;
+    };
+
+    // ---------- Flieger ----------
+    const fd = TK.TOWERS.flyer, air = fd && fd.air, table = TK.CFG.table;
+    let pool = null;
+    if (air && fd.unit) { const u = fd.unit(); u.scale.multiplyScalar(SC); pool = new TK.Pool(scene, u, fd.pivots, 40 * air.n); }
+    this.units = [];
+    function spawnUnits(t) {
+      t.units = [];
+      for (let i = 0; i < air.n; i++) {
+        const o = pool.create(); o.rotation.order = 'YXZ';
+        t.units.push({ o, t, i, pos: t.pos.clone().setY(t.pos.y + 0.3 * SC), vel: V(0, 0.5, 0), yaw: t.mesh.rotation.y, lean: 0, pitch: 0, ph: Math.random() * 6 + i * 6.28 / air.n, cool: 0.6 + i * 0.25, big: 1.5, look: 0, burst: 0, tick: 0, tgt: null, age: 0 });
+      }
+      snd(air.kind === 'dragon' ? 'roar' : air.kind === 'heli' ? 'rotorstart' : 'dronestart', t.pos);
+    }
+    function choose(u, list) {                       // vorderster Gegner, aber nicht alle auf denselben
+      let best = null, top = -1e9;
+      for (const e of list) { const s = e.d - (e.hunt || 0) * 0.55 - flat(e.pos, u.pos) * 0.35 + (e === u.tgt ? 0.4 : 0); if (s > top) { top = s; best = e; } }
+      return best;
+    }
+    const goal = V(), want = V(), nose = V();
+    function flyUnit(u, dt, time, list) {
+      const d = u.t.def; u.age += dt; u.look -= dt; u.cool -= dt; u.big -= dt;
+      if (u.tgt && u.tgt.dead) { u.tgt = null; u.look = 0; }
+      if (u.look <= 0) { if (u.tgt) u.tgt.hunt--; u.tgt = choose(u, list); if (u.tgt) u.tgt.hunt = (u.tgt.hunt || 0) + 1; u.look = 0.5; }
+      const T = u.tgt, w = T ? air.turn : air.speed / 1.15, ang = u.ph + time * w;
+      if (T) goal.set(T.pos.x + Math.cos(ang) * air.orbit, B.top + air.alt, T.pos.z + Math.sin(ang) * air.orbit);
+      else goal.set(table.x + Math.cos(ang) * (1.45 - u.i * 0.07), B.top + air.alt + 0.12 + Math.sin(time * 0.8 + u.ph) * 0.05, table.z + Math.sin(ang) * (0.82 - u.i * 0.05));
+      want.subVectors(goal, u.pos); const dist = want.length(); if (dist > 1e-4) want.multiplyScalar(Math.min(air.speed, dist * 3) / dist);
+      u.vel.lerp(want, 1 - Math.exp(-dt * air.agile)); u.pos.addScaledVector(u.vel, dt);
+      const near = T && flat(u.pos, T.pos) < air.reach, sp = Math.hypot(u.vel.x, u.vel.z);
+      const face = near ? Math.atan2(T.pos.x - u.pos.x, T.pos.z - u.pos.z) : sp > 0.03 ? Math.atan2(u.vel.x, u.vel.z) : u.yaw;
+      const turn = angle(face - u.yaw); u.yaw += turn * (1 - Math.exp(-dt * 6));
+      const fwd = u.vel.x * Math.sin(u.yaw) + u.vel.z * Math.cos(u.yaw), side = u.vel.x * Math.cos(u.yaw) - u.vel.z * Math.sin(u.yaw), k = 1 - Math.exp(-dt * 5);
+      u.lean += (Math.max(-0.7, Math.min(0.7, -turn * 0.5 - side * 0.5)) - u.lean) * k;
+      u.pitch += ((air.kind === 'dragon' ? (near ? 0.35 : -u.vel.y * 0.6) : fwd * 0.45 + (near ? 0.12 : 0)) - u.pitch) * k;
+      const grow = Math.min(1, 0.3 + u.age * 1.2); u.o.scale.setScalar(u.o.userData.base ? u.o.userData.base * grow : SC * grow);
+      u.o.position.copy(u.pos); u.o.position.y += Math.sin(time * (air.kind === 'dragon' ? 5 : 3) + u.ph) * (air.kind === 'dragon' ? 0.016 : 0.007); u.o.rotation.set(u.pitch, u.yaw, u.lean);
+      pose(u, dt, time);
+      if (!near) { u.burst = 0; return; }
+      u.o.updateMatrixWorld(true); nose.fromArray(air.nose).applyMatrix4(u.o.matrixWorld);
+      if (air.kind === 'dragon') {
+        if (u.burst <= 0 && u.cool <= 0) { u.burst = air.burst; u.cool = air.burst + air.pause; u.tick = 0; snd('flame', u.pos); }
+        if (u.burst > 0) {
+          u.burst -= dt; u.tick -= dt; fx('flame', nose, dt, 0xff8a2a, T.pos);
+          if (u.tick <= 0) { u.tick = 0.15; for (const e of list) if (!e.dead && flat(e.pos, T.pos) < d.splash) C.damage(e, d.dmg); }
+        }
+      } else if (u.cool <= 0) {
+        u.cool = 1 / d.rate * (0.9 + Math.random() * 0.2); const p = chest(T);
+        if (air.kind === 'heli') { a.copy(p).add(V(Math.random() - 0.5, 0, Math.random() - 0.5).multiplyScalar(0.03)); beam(nose, a, d.shot, 0.0035, 0.06); fx('gun', nose, 0.03, d.shot, a); snd('heligun', u.pos); }
+        else { ray(nose, p, d.shot, 0.0026, 0.12); fx('spark', p, 0.04, d.shot); snd('dronezap', u.pos); }
+        C.damage(T, d.dmg);
+      }
+      if (air.rocket && u.big <= 0 && !T.dead) { u.big = air.rocket.every; const s = rocket(u.t, T, u.pos.clone().add(V(0, -0.03, 0)), V(Math.sin(u.yaw), -0.1, Math.cos(u.yaw)), air.rocket.dmg, air.rocket.splash, 1.6); s.air = true; snd('rocket', u.pos); }
+    }
+    // Flügel, Rotoren und Schwanz bewegen
+    function pose(u, dt, time) {
+      const p = u.o.userData;
+      if (air.kind === 'dragon') {
+        const f = Math.sin(time * 6.5 + u.ph), g = Math.sin(time * 6.5 + u.ph - 0.9);
+        p.wingL.rotation.z = -0.15 - f * 0.6; p.wingR.rotation.z = 0.15 + f * 0.6; p.wingL.rotation.x = p.wingR.rotation.x = g * 0.18;
+        p.tail.rotation.y = Math.sin(time * 2.4 + u.ph) * 0.35; p.tail.rotation.x = -0.1 + g * 0.12;
+        p.head.rotation.x += ((u.burst > 0 ? 0.45 : 0.05 + g * 0.05) - p.head.rotation.x) * Math.min(1, dt * 8); u.jaw = (u.jaw || 0) + ((u.burst > 0 ? 0.55 : 0.04) - (u.jaw || 0)) * Math.min(1, dt * 14);
+        u.jaw0 = u.jaw0 || p.jaw.position.clone().sub(p.head.position); p.jaw.position.copy(u.jaw0).applyAxisAngle(sc.set(1, 0, 0), p.head.rotation.x).add(p.head.position); p.jaw.rotation.x = p.head.rotation.x + u.jaw;   // Kiefer folgt dem Kopf
+      } else if (air.kind === 'heli') { p.rotor.rotation.y += dt * 34; p.tail.rotation.x += dt * 41; }
+      else { p.fanA.rotation.y += dt * 38; p.fanB.rotation.y -= dt * 38; }
+    }
+
+    // ---------- pro Bild ----------
+    this.update = function (dt, time) {
+      for (const l of later) if ((l.in -= dt) <= 0) { l.run(); l.done = true; }
+      for (let i = later.length - 1; i >= 0; i--) if (later[i].done) later.splice(i, 1);
+      if (pool) {
+        const list = alive(); this.units.length = 0;
+        for (const t of C.all) {
+          if (t.type !== 'flyer') continue;
+          if (!t.placed) { if (t.units) for (const u of t.units) if (u.tgt) u.tgt.hunt--; t.units = null; continue; }
+          if (!t.units) spawnUnits(t);
+          for (const u of t.units) { if (dt > 0) flyUnit(u, dt, time, list); this.units.push(u); }
+        }
+        pool.sync(this.units.map(u => u.o));
+        if (dt > 0 && this.units.length && TK.sound) TK.sound.hum('units', { dragon: 'wings', heli: 'rotor', drone: 'dronehum' }[air.kind], this.units[0].pos, Math.min(1, 0.55 + this.units.length * 0.06));
+      }
+      for (let i = beams.length - 1; i >= 0; i--) if ((beams[i].t -= dt) <= 0) beams.splice(i, 1);
+      beams.forEach((x, i) => {
+        a.subVectors(x.z, x.p); const l = a.length(), f = x.t / x.life; q.setFromUnitVectors(sc.set(0, 0, 1), a.normalize());
+        mesh.setMatrixAt(i, m4.compose(b.addVectors(x.p, x.z).multiplyScalar(0.5), q, sc.set(x.w * (0.4 + 0.6 * f), x.w * (0.4 + 0.6 * f), l))); mesh.setColorAt(i, col.set(x.color).multiplyScalar(f));
+      });
+      mesh.count = beams.length; if (beams.length) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+    };
+    this.clear = function () { beams.length = later.length = 0; };
+  };
+})();
+
+</script>
+<script>
+// =====================================================================
 //  Kampf: Ritter laufen, Türme zielen und schießen, Geschosse fliegen.
 // =====================================================================
 (function () {
@@ -2328,7 +2907,7 @@ TK.disposeRoom = function (root) {
   const tmp = new THREE.Vector3(), dir = new THREE.Vector3();
 
   TK.Combat = function (scene, state, events) {
-    this.enemies = []; this.towers = []; this.shots = []; this.parts = [];
+    this.enemies = []; this.towers = []; this.shots = []; this.parts = []; this.all = [];
     const self = this, SC = TK.SCALE;
 
     // Figuren-Vorlagen: alle Türme/Ritter eines Typs werden gemeinsam gezeichnet
@@ -2380,7 +2959,6 @@ TK.disposeRoom = function (root) {
 
     // ---------- Türme ----------
     // all = jeder Turm (Ablage, Hand, Tisch), towers = nur die auf dem Tisch
-    this.all = [];
     this.makeTower = function (type) {
       const def = TK.TOWERS[type], mesh = towerPools[type].create();
       const hit = new THREE.Mesh(hitGeo, hitMat);        // unsichtbar, nur zum Anzielen
@@ -2419,7 +2997,10 @@ TK.disposeRoom = function (root) {
       const d = TK.TOWERS[id];
       shotMat[id] = d.glow ? new THREE.MeshBasicMaterial({ color: d.shot }) : new THREE.MeshLambertMaterial({ color: d.shot });
     }
+    const snd = (n, p, v) => { if (TK.sound) TK.sound.play(n, p, v); };
     function fire(t, e) {
+      if (self.arsenal.fire(t, e)) return;
+      snd(t.def.sfx, t.pos);
       const m = new THREE.Mesh(shotGeo[t.def.projectile], shotMat[t.type]);
       m.position.copy(t.pos); m.position.y += t.def.muzzle * SC;
       scene.add(m);
@@ -2437,6 +3018,8 @@ TK.disposeRoom = function (root) {
         this.parts.push({ pos: new THREE.Vector3(p.x, p.y + 0.05 * SC, p.z), color, v: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.4 + Math.random() * 0.5, (Math.random() - 0.5) * 0.6), life: 0.6 + Math.random() * 0.3 });
       }
     };
+
+    this.arsenal = new TK.Arsenal(scene, this, SC);
 
     // ---------- Update pro Frame ----------
     this.update = function (dt, time, camera) {
@@ -2478,7 +3061,7 @@ TK.disposeRoom = function (root) {
         let best = null;
         for (const e of this.enemies) {
           const dx = e.pos.x - t.pos.x, dz = e.pos.z - t.pos.z;
-          if (dx * dx + dz * dz <= t.def.range * t.def.range && (!best || e.d > best.d)) best = e;
+          if (dx * dx + dz * dz <= t.def.range * t.def.range && dx * dx + dz * dz >= (t.def.min || 0) ** 2 && (!best || e.d > best.d)) best = e;
         }
         if (best) {
           if (!t.mesh.userData.spin) {
@@ -2491,12 +3074,13 @@ TK.disposeRoom = function (root) {
 
       // Geschosse
       for (const s of this.shots) {
+        if (s.move) { s.move(dt); continue; }        // Geschosse aus arsenal.js
         if (!s.target.dead) s.last.copy(s.target.pos).setY(s.target.pos.y + 0.05);
         tmp.subVectors(s.last, s.m.position);
         const dist = tmp.length(), step = s.t.def.speed * dt;
         if (dist <= step) {
           s.done = true;
-          const d = s.t.def;
+          const d = s.t.def; snd(d.hit, s.last);
           if (d.splash) {
             for (const e of this.enemies) if (e.pos.distanceTo(s.last) <= d.splash) this.damage(e, d.dmg);
             this.puff(s.last, 0x3a3a40, 8);
@@ -2511,6 +3095,8 @@ TK.disposeRoom = function (root) {
         }
       }
       this.shots = this.shots.filter(s => { if (s.done) scene.remove(s.m); return !s.done; });
+
+      this.arsenal.update(dt, time);
 
       // Partikel
       for (const p of this.parts) {
@@ -2535,7 +3121,7 @@ TK.disposeRoom = function (root) {
       for (const t of [...this.all]) this.destroy(t);
       for (const e of this.enemies) scene.remove(e.bar);
       for (const s of this.shots) scene.remove(s.m);
-      this.enemies = []; this.shots = []; this.parts = [];
+      this.enemies = []; this.shots = []; this.parts = []; this.arsenal.clear();
     };
   };
 })();
@@ -2562,7 +3148,7 @@ TK.disposeRoom = function (root) {
     let canTurn = true;
     const head = new THREE.Vector3(), fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), q = new THREE.Quaternion();
     const Y = new THREE.Vector3(0, 1, 0), mv = new THREE.Vector3(), target = new THREE.Vector3();
-    let turnV = 0, spawnZ = 0.6;
+    let lifting = false, turnV = 0, spawnZ = 0.6;
 
     // ---------- Schild mit Text (Canvas-Textur) ----------
     function board(pw, ph, w, h, order) {
@@ -2846,7 +3432,13 @@ TK.disposeRoom = function (root) {
                 readHead();
               }
             } else {
-              if (TK.settings.factor('turnMode')) {       // sanft: je weiter der Stick, desto schneller
+              // hoch/runter = Höhe (auch zum Spielen im Sitzen), Stick drücken = zurücksetzen. Die stärkere Richtung gewinnt
+              const vert = Math.abs(ay) > Math.abs(ax);
+              if (vert && Math.abs(ay) > 0.2) { const k = (Math.abs(ay) - 0.2) / 0.8; TK.settings.height -= Math.sign(ay) * (0.15 + k) * k * 0.75 * dt; lifting = true; }
+              else if (lifting && Math.abs(ay) < 0.1) { lifting = false; TK.settings.save(); }
+              if (hit(3)) { TK.settings.height = 0; TK.settings.save(); vr.pulse(0.5, 40, h); }
+              if (vert) { turnV *= Math.max(0, 1 - dt * 12); }
+              else if (TK.settings.factor('turnMode')) {       // sanft: je weiter der Stick, desto schneller
                 const a = Math.max(0, (Math.abs(ax) - 0.15) / 0.85);
                 turnV += (-Math.sign(ax) * a * a * 2.1 * TK.settings.factor('turn') - turnV) * Math.min(1, dt * 12);
                 if (Math.abs(turnV) > 0.004) { turn(turnV * dt); readHead(); }
@@ -2861,7 +3453,7 @@ TK.disposeRoom = function (root) {
         }
         h.prev = down;
       }
-      rig.position.y = TK.settings.factor('pose'); readHead();   // immer auf dem Boden, im Sitzen fest erhöht
+      rig.position.y = TK.settings.factor('pose') + TK.settings.height; readHead();   // Sitzen fest erhöht, dazu die eingestellte Höhe
       updatePalm(dt);
       let busy = false;
       for (const h of hands) if (h.src && state.mode === 'play') {
@@ -3178,6 +3770,52 @@ TK.disposeRoom = function (root) {
   const flagTex = (() => { const c = document.createElement('canvas'); c.width = 210; c.height = 120; const g = c.getContext('2d'); g.fillStyle = '#2f69b5'; g.fillRect(0, 0, 210, 120); g.fillStyle = '#f2c94c'; g.fillRect(0, 0, 210, 9); g.fillRect(0, 111, 210, 9); g.translate(105, 62); g.beginPath(); g.moveTo(-34, 24); g.lineTo(-40, -22); g.lineTo(-18, -2); g.lineTo(0, -32); g.lineTo(18, -2); g.lineTo(40, -22); g.lineTo(34, 24); g.fill(); g.fillRect(-34, 28, 68, 8); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const flagMat = new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: .85 }); flagMat.onBeforeCompile = s => { s.uniforms.wind = wind; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wind;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat k=position.z/.105; transformed.x+=sin(k*6.5-wind*7.)*.011*k; transformed.y+=sin(k*4.-wind*5.)*.004*k-.006*k*k;'); };
 
+  /* Ballista, Magierturm, Drachenturm und Drache */
+  function ballista() {
+    const g = new THREE.Group(), s = M('stone'), w = M('tableWood', 0xffd2a0); put(g, cyl(.084, .092, .022, 10, 5, .4), s, 0, .011); put(g, cyl(.074, .080, .040, 10, 4, .5), s, 0, .042); put(g, cyl(.080, .076, .010, 10, 4, .3), w, 0, .067); crenels(g, .074, .070, 8, s, .026, .018);
+    for (let i = 0; i < 4; i++) { put(g, cyl(.0022, .0022, .075, 5), P(0xc9a06a), -.052 + i * .006, .098, -.040, .25, 0, .1 * i); put(g, cone(.005, .012, 5), steel(0xe5e9ee), -.052 + i * .006 - .004 * i, .136, -.031, .25); }
+    const head = new THREE.Group(); head.position.y = .072; g.add(head); g.userData.head = head; put(head, cyl(.026, .034, .016, 10, 2, .3), w, 0, .008); put(head, cyl(.012, .015, .044, 8), IRON, 0, .034); for (const x of [-1, 1]) put(head, box(.010, .050, .030, 9), w, x * .016, .046, 0, 0, 0, x * -.12);
+    put(head, box(.026, .018, .190, 9), w, 0, .070, .012); put(head, box(.008, .004, .180), P(0x3a2414), 0, .081, .014); put(head, box(.060, .030, .022, 9), w, 0, .072, .074); for (const x of [-1, 1]) { put(head, cyl(.0085, .0085, .042, 8), P(0xd8c49a, 0, .9), x * .024, .073, .074); put(head, tor(.0088, .002, 4, 10), GOLD, x * .024, .090, .074, PI / 2); put(head, tor(.0088, .002, 4, 10), GOLD, x * .024, .056, .074, PI / 2); }
+    for (const x of [-1, 1]) { put(head, box(.070, .010, .012), WOODP, x * .058, .073, .066, 0, x * .42); put(head, box(.034, .008, .010), WOODP, x * .100, .073, .040, 0, x * .95); put(head, box(.007, .013, .013), IRON, x * .110, .073, .026); const A = V(x * .110, .074, .026), C = V(0, .078, -.030), q = put(head, cyl(.0011, .0011, A.distanceTo(C), 4), P(0xf2ead6), 0, 0, 0); q.position.lerpVectors(A, C, .5); q.quaternion.setFromUnitVectors(V(0, 1, 0), C.clone().sub(A).normalize()); }
+    put(head, cyl(.0035, .0035, .150, 6), P(0xd9b98a), 0, .086, .040, PI / 2); put(head, cone(.0095, .030, 6), steel(0xe5e9ee), 0, .086, .128, PI / 2); for (const a of [0, PI / 2]) put(head, box(.022, .001, .026), P(0xb02a20, 0, .8), 0, .086, -.026, 0, 0, a + PI / 4); put(head, cyl(.0085, .0085, .046, 8), w, 0, .066, -.076, 0, 0, PI / 2); for (const x of [-1, 1]) for (const a of [0, PI / 2]) put(head, box(.003, .034, .004), IRON, x * .025, .066, -.076, a);
+    return g;
+  }
+  function mageTower() {
+    const g = new THREE.Group(), s = M('stone', 0xb9a8dc), w = M('tableWood', 0xe8c0a0), rf = M('roofBlue', 0xc090ff), rune = P(neonHex(0xb070ff), 0, .3, 2.6), gem = P(neonHex(0xb070ff), .1, .1, 1.5);
+    put(g, cyl(.080, .092, .022, 8, 5, .4), s, 0, .011); put(g, cyl(.044, .070, .150, 8, 3, 1.3), s, 0, .097); put(g, cyl(.070, .046, .020, 8, 3, .3), s, 0, .182); put(g, tor(.069, .004, 5, 16), GOLD, 0, .193, 0, PI / 2); put(g, box(.026, .044, .008), P(0x3a2150), 0, .040, .070, -.14); put(g, tor(.013, .003, 5, 10, PI), GOLD, 0, .062, .068);
+    ring(g, .060, 5, (x, z, a, i) => { put(g, box(.004, .016, .007), rune, x * (1 - i * .03), .080 + (i % 2) * .030, z * (1 - i * .03), 0, a, .17, false); }); ring(g, .054, 4, (x, z) => put(g, box(.004, .020, .012), WIN, x * .98, .142, z * .98, 0, Math.atan2(-z, x), 0, false));
+    ring(g, .062, 4, (x, z, a) => { const q = put(g, cone(.0075, .072, 6), P(0x4a3a6a, .2, .5), x * 1.04, .222, z * 1.04, z * -5, 0, x * 5); put(g, sph(.005, 8, 6), rune, x * .82, .258, z * .82); });
+    { const t = new THREE.Group(); t.position.set(.064, .118, -.030); g.add(t); put(t, cyl(.022, .010, .046, 7, 2, .5), s, 0, 0); put(t, cone(.030, .056, 7, 3, .8), rf, 0, .050); put(t, sph(.004, 6, 5), GOLD, 0, .080); put(t, box(.004, .014, .008), WIN, .021, .004, 0); } put(g, cyl(.050, .050, .004, 16), P(0x2a1840, 0, .4), 0, .194);
+    const head = new THREE.Group(); head.position.y = .252; g.add(head); g.userData.head = head; g.userData.spin = true; put(head, new THREE.OctahedronGeometry(.026).scale(.85, 1.35, .85), gem, 0, .004); head.children[0].geometry.setIndex([...Array(head.children[0].geometry.attributes.position.count).keys()]);
+    put(head, tor(.044, .0018, 5, 30), rune, 0, .004, 0, PI / 2 + .35, 0, 0, false); put(head, tor(.052, .0014, 5, 32), GOLD, 0, .004, 0, PI / 2 - .4, .3, 0, false); ring(head, .046, 3, (x, z, a, i) => { put(head, box(.016, .003, .012), P(0x7a2a8a, 0, .6), x, -.012 + i * .012, z, .2, a, .2); put(head, box(.014, .002, .0105), P(0xf0e4c8, 0, .8), x, -.0098 + i * .012, z, .2, a, .2); });
+    return g;
+  }
+  function dragonTower() {
+    const g = new THREE.Group(), s = M('stone', 0x9a8c84), dk = M('stone', 0x6a5a54), w = M('tableWood', 0xe8c0a0), bone = P(0xe8dcc0, 0, .6), egg = [P(0xb02a20, .2, .35), P(0x2f7a4a, .2, .35), P(0xd0a030, .4, .3)];
+    put(g, cyl(.080, .092, .024, 9, 5, .4), dk, 0, .012); put(g, cyl(.056, .076, .100, 9, 3, 1), s, 0, .074); for (let i = 0; i < 9; i++) { const a = i * 2.4, h = .018 + (i % 3) * .010; put(g, ico(h, 0), dk, Math.cos(a) * .078, h * .45, Math.sin(a) * .078, a, a, 0); }
+    ring(g, .064, 5, (x, z, a, i) => { put(g, cone(.010, .070, 6), dk, x * 1.10, .118, z * 1.10, z * 4, 0, -x * 4); }); put(g, cyl(.084, .062, .016, 9, 4, .3), w, 0, .130); for (let i = 0; i < 26; i++) { const a = i * .74, r = .062 + (i % 4) * .006; put(g, cyl(.0032, .0042, .052, 5), i % 3 ? WOODP : P(0x8a6238, 0, .9), Math.cos(a) * r, .142 + (i % 3) * .006, Math.sin(a) * r, PI / 2, 0, a + .3 * (i % 2 ? 1 : -1)); }
+    put(g, sph(.026, 12, 8), bone, 0, .070, .066).scale.set(1, .8, .9); put(g, box(.026, .014, .024), bone, 0, .054, .080); for (const x of [-1, 1]) { put(g, sph(.0065, 7, 5), P(0xff7a1a, 0, .3, 2.6), x * .010, .072, .086); put(g, cone(.005, .036, 6), bone, x * .022, .092, .056, -.5, 0, x * -.7); put(g, cone(.0022, .009, 4), bone, x * .007, .044, .090, PI); }
+    for (const [x, z] of [[-.052, .046], [.054, -.040]]) { put(g, cyl(.003, .003, .070, 5), IRON, x * 1.35, .160, z * 1.35); put(g, cyl(.011, .006, .012, 8), IRON, x * 1.35, .198, z * 1.35); put(g, sph(.0085, 8, 6), P(0xff8a2a, 0, .4, 2.8), x * 1.35, .206, z * 1.35); }
+    const head = new THREE.Group(); head.position.y = .146; g.add(head); g.userData.head = head; g.userData.spin = true; [[0, -.012, .021], [-.022, .016, .017], [.024, .012, .018]].forEach(([x, z, r], i) => { put(head, sph(r, 14, 10), egg[i], x, r * .9, z, .1, 0, x * 4).scale.y = 1.35; for (let k = 0; k < 5; k++) { const a = k * 1.3 + i; put(head, sph(r * .22, 6, 4), P(0xf0d890, .2, .4), x + Math.cos(a) * r * .86, r * (.6 + (k % 3) * .45), z + Math.sin(a) * r * .86); } });
+    return g;
+  }
+  function dragon() {                                                    // schaut nach +z, Spannweite gut zwei Felder
+    const g = new THREE.Group(), red = P(0xb02c22, .15, .42), dk = P(0x6a1814, .1, .5), be = P(0xe6b04a, .15, .45), mem = P(0xd8542a, 0, .7), bone = P(0xf0e4c4, 0, .5), eye = P(0xffd040, 0, .3, 3), mk = (x, y, z) => { const q = new THREE.Group(); q.position.set(x, y, z); g.add(q); return q; };
+    const oval = (p, r, x, y, z, a, b, c, m, rx = 0) => { const q = put(p, sph(r, 14, 10), m, x, y, z, rx); q.scale.set(a, b, c); return q; };
+    oval(g, .034, 0, 0, .012, 1, .95, 1.5, red); oval(g, .027, 0, .002, -.040, .95, .9, 1.4, red); oval(g, .030, 0, -.010, .012, .82, .82, 1.45, be); for (let i = 0; i < 6; i++) put(g, cone(.0055, .018 - Math.abs(i - 2) * .002, 4), dk, 0, .036 - Math.abs(i - 1.5) * .003, .050 - i * .022, -.5);
+    for (const x of [-1, 1]) { for (const [z, k] of [[.030, .8], [-.040, 1]]) { oval(g, .014 * k, x * .024, -.018, z, .8, 1.3, 1, red); put(g, cyl(.0045 * k, .006 * k, .026 * k, 6), red, x * .026, -.038 * k, z - .010, .7); for (const f of [-1, 0, 1]) put(g, cone(.0022, .010, 4), bone, x * .026 + f * .004, -.049 * k, z - .014, 2.2); } }
+    const wingL = mk(-.022, .018, .022), wingR = mk(.022, .018, .022), tail = mk(0, .002, -.070), head = mk(0, .010, .052), jaw = mk(0, .036, .108);
+    for (const [q, x] of [[wingL, -1], [wingR, 1]]) {
+      const lim = (a, b, r) => { const A = V(...a), C = V(...b), m = put(q, cyl(r * .7, r, A.distanceTo(C), 6), red); m.position.lerpVectors(A, C, .5); m.quaternion.setFromUnitVectors(V(0, 1, 0), C.clone().sub(A).normalize()); }; lim([0, 0, 0], [x * .085, .018, .022], .0068); lim([x * .085, .018, .022], [x * .205, 0, -.004], .0048); put(q, cone(.004, .018, 5), bone, x * .087, .026, .034, .9);
+      const tips = [[.205, 0, -.004], [.178, -.006, -.068], [.120, -.008, -.098], [.055, -.006, -.092], [0, -.002, -.056]], hub = [.085, .016, .022], pos = [], idx = [], uv = []; const pt = (p, dy) => { pos.push(x * p[0], p[1] + dy, p[2]); uv.push(p[0] * 5, p[2] * 5); return pos.length / 3 - 1; };
+      for (const dy of [.0012, -.0012]) { const h = pt(hub, dy), r0 = pt([0, 0, .004], dy); let prev = null; tips.forEach((t, i) => { const a = pt(t, dy); if (prev !== null) { const o = tips[i - 1], m = pt([(o[0] + t[0]) / 2 * .90 + .008, (o[1] + t[1]) / 2 + .003, (o[2] + t[2]) / 2 * .80 + .004], dy); for (const [u, v] of [[prev, m], [m, a]]) (dy > 0) === (x > 0) ? idx.push(h, u, v) : idx.push(h, v, u); } prev = a; }); (dy > 0) === (x > 0) ? idx.push(h, prev, r0) : idx.push(h, r0, prev); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals(); put(q, geo, mem); for (const t of tips.slice(1, 4)) lim([x * hub[0], hub[1], hub[2]], [x * t[0], t[1], t[2]], .0024);
+    }
+    for (let i = 0; i < 6; i++) { const r = .019 - i * .0026, z = -.004 - i * .022, y = Math.sin(i * .8) * .007; oval(tail, r, 0, y, z, 1, .92, 1.3, red); if (i % 2 === 0) put(tail, cone(.0038, .012, 4), dk, 0, y + r, z, -.5); } put(tail, shape([[0, .034], [.020, .004], [.008, .008], [0, -.012], [-.008, .008], [-.020, .004]], .003), dk, 0, .001, -.126, -PI / 2);
+    for (let i = 0; i < 4; i++) oval(head, .018 - i * .0015, 0, .004 + i * .009, .004 + i * .013, 1, 1, 1.15, red); oval(head, .0205, 0, .034, .056, .95, .82, 1.15, red); oval(head, .0125, 0, .031, .080, .92, .62, 1.35, red); for (const x of [-1, 1]) { put(head, cone(.0050, .040, 6), bone, x * .012, .055, .036, -1.05, 0, x * -.25); oval(head, .0048, x * .0145, .040, .066, .7, 1, 1.1, eye); put(head, sph(.0024, 5, 4), dk, x * .005, .037, .094); put(head, cone(.0040, .018, 4), dk, x * .020, .036, .044, 0, 0, x * -1.9); } for (let i = 0; i < 4; i++) put(head, cone(.0036, .012, 4), dk, 0, .026 + i * .008, -.006 + i * .013, -.6);
+    oval(jaw, .0115, 0, -.012, .018, .95, .38, 1.5, red); for (const x of [-1, 1]) put(jaw, cone(.0016, .006, 4), bone, x * .006, -.007, .030);
+    g.userData = { wingL, wingR, tail, head, jaw }; g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g;
+  }
   function checkpoint() {                                                // Gegenwart: Kontrollposten mit Schranke
     const g = new THREE.Group(), pl = M('plaster'), y = P(0xe6b422, 0, .5), k = P(0x232326, .3, .5); for (const z of [-1, 1]) { put(g, box(.046, .20, .036, 8), pl, 0, .10, z * .108); put(g, box(.056, .014, .046), k, 0, .207, z * .108); put(g, box(.014, .014, .014), P(0xff4a3a, 0, .3, 2.6), 0, .221, z * .108); for (let i = 0; i < 4; i++) put(g, box(.048, .010, .038), i % 2 ? k : y, 0, .018 + i * .012, z * .108); }
     put(g, box(.030, .034, .20), P(0x3a3f46, .7, .4), 0, .182, 0); put(g, box(.004, .022, .12), P(0x1d1d22), .017, .182, 0); for (const z of [-.03, 0, .03]) put(g, box(.004, .008, .018), P(0xffb040, 0, .3, 2), .020, .182, z); for (let i = 0; i < 7; i++) put(g, box(.007, .026, .007), i % 2 ? P(0xf0f0f0) : P(0xc42a22), .030, .050 + i * .0225, -.082 + i * .006, .26); return g;
@@ -3213,6 +3851,7 @@ TK.disposeRoom = function (root) {
   }
   if (TK.setEra) {
     MD.ritter = MD.knight; MD.burg = MD.castle; for (const k of ['archer', 'cannon', 'frost']) TK.TOWER_SKINS.mittelalter[k].model = MD[k];
+    Object.assign(TK.TOWER_SKINS.mittelalter.siege, { model: ballista }); TK.TOWER_SKINS.mittelalter.arcane.model = mageTower; Object.assign(TK.TOWER_SKINS.mittelalter.flyer, { model: dragonTower, unit: dragon });
     const niceGate = MD.gate; MD.gate = () => era.nice ? niceGate() : era.id === 'gegenwart' ? checkpoint() : era.id === 'zukunft' ? portal() : oldGate();
     const old = TK.setEra; TK.setEra = function (id) { old.call(this, id); resetRoom(id || null); };
   }
@@ -3441,7 +4080,7 @@ TK.disposeRoom = function (root) {
   const vv = V(), dirR = (s, up = .5) => V(rr(-1, 1), rr(0, 1) * up * 2, rr(-1, 1)).multiplyScalar(s);
   VIS.dust = (p, n, color = 0xb09a78, s = .035, sp = .22) => { for (let i = 0; i < n; i++) { const a = rnd() * 6.28; FX.add(p, V(Math.cos(a) * sp * rr(.4, 1), rr(.02, .16), Math.sin(a) * sp * rr(.4, 1)), { color, size: s * rr(.6, 1.3), grow: 1.6, life: rr(.45, .95), drag: 3.2, alpha: .55 }); } };
   VIS.sparks = (p, n, color = 0xffa03a, sp = .7, size = .011) => { for (let i = 0; i < n; i++) FX.add(p, dirR(sp, .7), { color, gain: 3, size: size * rr(.6, 1.4), life: rr(.25, .6), gravity: 2.4, drag: 1, glow: 1, floor: 1 }); };
-  VIS.explosion = p => { FX.add(p, V(), { color: 0xffc060, gain: 3, size: .34, life: .13, glow: 1 }); for (let i = 0; i < 9; i++) FX.add(p, dirR(.35, .5), { color: 0xff7a22, gain: 2.2, size: rr(.06, .12), grow: .6, life: rr(.16, .32), drag: 4, glow: 1 }); for (let i = 0; i < 12; i++) FX.add(p, dirR(.30, .8), { color: [0x4b443d, 0x6c6258, 0x2e2925][i % 3], size: rr(.05, .10), grow: 1.5, life: rr(.6, 1.3), drag: 2.6, alpha: .62 }); VIS.sparks(p, 14); boom.position.copy(p).y += .1; boom.intensity = 5; };
+  VIS.explosion = p => { boom.color.set(0xff8a35); FX.add(p, V(), { color: 0xffc060, gain: 3, size: .34, life: .13, glow: 1 }); for (let i = 0; i < 9; i++) FX.add(p, dirR(.35, .5), { color: 0xff7a22, gain: 2.2, size: rr(.06, .12), grow: .6, life: rr(.16, .32), drag: 4, glow: 1 }); for (let i = 0; i < 12; i++) FX.add(p, dirR(.30, .8), { color: [0x4b443d, 0x6c6258, 0x2e2925][i % 3], size: rr(.05, .10), grow: 1.5, life: rr(.6, 1.3), drag: 2.6, alpha: .62 }); VIS.sparks(p, 14); boom.position.copy(p).y += .1; boom.intensity = 5; };
   VIS.frostburst = p => { FX.add(p, V(), { color: 0x7fdcff, gain: 2, size: .20, life: .16, glow: 1 }); for (let i = 0; i < 10; i++) FX.add(p, dirR(.28, .6), { color: 0xdff6ff, size: rr(.02, .05), grow: 1.2, life: rr(.4, .9), drag: 3, alpha: .5 }); for (let i = 0; i < 9; i++) FX.add(p, dirR(.5, .7), { color: 0xa8ecff, gain: 1.8, size: rr(.006, .012), life: rr(.3, .7), gravity: 1.2, glow: 1 }); };
   const boom = new THREE.PointLight(0xff8a35, 0, 1.6, 1.8), coins = [];
   let coinM; const COINS = 90;
@@ -3452,16 +4091,35 @@ TK.disposeRoom = function (root) {
     coinM = new THREE.InstancedMesh(new THREE.CylinderGeometry(.0085, .0085, .0024, 14), new THREE.MeshStandardMaterial({ color: 0xffc63d, metalness: 1, roughness: .2, emissive: 0x5a3500, emissiveIntensity: .8 }), COINS); coinM.frustumCulled = false; coinM.count = 0; scene.add(coinM); scene.add(FX.mesh, boom);
     this.puff = (p, color, n) => { if (n <= 4) return; VIS.dust(vv.set(p.x, p.y + .02, p.z), n + 3, color === 0xcfc6b0 || color === 0x8f8a80 ? 0xb7a387 : color); };
     const SH = { arrow: (() => { const g = new THREE.Group(); put(g, cyl(.0011, .0011, .048, 5), P(0xd9b98a), 0, 0, 0, PI / 2); put(g, cone(.0032, .009, 5), steel(0xe5e9ee), 0, 0, .027, PI / 2); for (const a of [0, PI / 2]) put(g, box(.0085, .0005, .013), P(0xf4ecd8, 0, .8), 0, 0, -.019, 0, 0, a); return TK.bake(g).children[0]; })(), ball: { geometry: sph(.0135, 14, 10), material: new THREE.MeshStandardMaterial({ color: 0x24262b, metalness: .9, roughness: .4 }) }, ice: { geometry: new THREE.OctahedronGeometry(.012).scale(.7, .7, 1.7), material: ICE } };
+    const hot = c => ({ color: c, gain: 2.4, glow: 1 });
+    this.fx = (kind, p, r, color, to) => {
+      if (kind === 'boom') { if (color === 0x4b5638 || color === 0xffd070) { VIS.explosion(vv.copy(p)); if (r > .2) { VIS.dust(vv, 16, 0x8a7a60, .07, .55); for (let i = 0; i < 8; i++) FX.add(p, dirR(.5, .9), { color: 0x4a4038, size: rr(.05, .10), grow: 1.8, life: rr(.8, 1.5), drag: 2.4, alpha: .6 }); } }
+        else { FX.add(p, V(), { ...hot(color), size: r * 1.9, life: .18 }); for (let i = 0; i < 12; i++) FX.add(p, dirR(.45, .5), { ...hot(color), size: rr(.02, .05), life: rr(.25, .5), drag: 3 }); VIS.sparks(vv.copy(p), 10, color, .8, .009); boom.color.set(color); boom.position.copy(p).y += .1; boom.intensity = 4; } }
+      else if (kind === 'muzzle') { FX.add(p, V(), { ...hot(color), size: r * 1.5, life: .11 }); if (r >= .1) for (let i = 0; i < 7; i++) FX.add(p, V(rr(-.08, .08), rr(.15, .5), rr(-.08, .08)), { color: 0x9a9084, size: rr(.03, .06), grow: 1.8, life: rr(.6, 1.2), drag: 3, alpha: .5 }); }
+      else if (kind === 'spark') { FX.add(p, V(), { ...hot(color), size: r, life: .10 }); VIS.sparks(vv.copy(p), 4, color, .45, .007); }
+      else if (kind === 'gun') { FX.add(p, V(), { color: 0xffc860, gain: 3, size: .035, life: .05, glow: 1 }); VIS.dust(vv.copy(to), 2, 0xb0a080, .02, .1); }
+      else if (kind === 'rail') { for (let i = 0; i < 22; i++) FX.add(vv.lerpVectors(p, to, i / 21), dirR(.05), { ...hot(color), size: rr(.012, .026), life: rr(.35, .8), drag: 2 }); FX.add(p, V(), { ...hot(color), size: .20, life: .16 }); boom.color.set(color); boom.position.copy(p); boom.intensity = 4; }
+      else if (kind === 'strike') { for (let i = 0; i < 26; i++) { const a = i / 26 * 6.283; FX.add(vv.set(p.x, p.y + .01, p.z), V(Math.cos(a) * r * 2.2, .04, Math.sin(a) * r * 2.2), { ...hot(color), size: .032, life: .36, drag: 3 }); } for (let i = 0; i < 10; i++) FX.add(vv.set(p.x + rr(-.02, .02), p.y + rr(.05, 1.1), p.z + rr(-.02, .02)), V(0, .3, 0), { ...hot(color), size: rr(.015, .035), life: rr(.3, .6) }); }
+      else if (kind === 'flame') { const n = Math.max(1, Math.round(r * 95)), d = V().subVectors(to, p); for (let i = 0; i < n; i++) { const q = d.clone().multiplyScalar(rr(2.0, 2.9)).add(dirR(.16, .1)); FX.add(p, q, { color: [0xffd070, 0xff8a22, 0xff4a10][i % 3], gain: 2.4, size: rr(.014, .026), grow: 3.6, life: rr(.26, .40), glow: 1 }); } if (rnd() < r * 22) FX.add(vv.set(to.x + rr(-.08, .08), to.y + .03, to.z + rr(-.08, .08)), V(0, .18, 0), { color: 0x2e2925, size: .04, grow: 2.2, life: 1, alpha: .5 }); boom.color.set(0xff8a35); boom.position.copy(to).y += .15; boom.intensity = Math.max(boom.intensity, 2.6); }
+    };
+    const NEW = era.nice ? { bolt: (() => { const g = new THREE.Group(); put(g, cyl(.0035, .0035, .140, 6), P(0xd9b98a), 0, 0, 0, PI / 2); put(g, cone(.0095, .030, 6), steel(0xe5e9ee), 0, 0, .082, PI / 2); for (const a of [0, PI / 2]) put(g, box(.024, .001, .028), P(0xb02a20, 0, .8), 0, 0, -.060, 0, 0, a); return TK.bake(g).children[0]; })() }
+      : era.id === 'gegenwart' ? { shell: (() => { const g = new THREE.Group(); put(g, cyl(.011, .011, .030, 8), P(0x4b5638, .3, .5), 0, 0, 0, PI / 2); put(g, cone(.011, .018, 8), P(0x4b5638, .3, .5), 0, 0, .024, PI / 2); put(g, cyl(.0114, .0114, .004, 8), P(0xe0b030), 0, 0, .008, PI / 2); for (const a of [0, PI / 2]) put(g, box(.022, .001, .012), IRON, 0, 0, -.018, 0, 0, a); return TK.bake(g).children[0]; })(), rocket: (() => { const g = new THREE.Group(); put(g, cyl(.005, .005, .036, 7), P(0xd8d4c8), 0, 0, 0, PI / 2); put(g, cone(.005, .012, 7), P(0xc02a22), 0, 0, .024, PI / 2); for (const a of [0, PI / 2]) put(g, box(.016, .001, .010), IRON, 0, 0, -.014, 0, 0, a); return TK.bake(g).children[0]; })() }
+      : { shell: { geometry: ico(.022, 1), material: P(neonHex(0xffa03a), 0, .3, 2.6) }, rocket: (() => { const g = new THREE.Group(); put(g, cyl(.006, .006, .030, 7), P(0xc6cede, .2, .4), 0, 0, 0, PI / 2); put(g, cone(.006, .014, 7), P(neonHex(0xff5ad0), 0, .3, 2.4), 0, 0, .022, PI / 2); return TK.bake(g).children[0]; })() };
+    const ownShot = (s, dt) => {                                          // Aussehen und Spur der Geschosse aus arsenal.js
+      if (!seen.has(s)) { seen.add(s); const h = NEW[s.kind]; if (h) { s.m.geometry = h.geometry; s.m.material = h.material; s.m.castShadow = true; s.m.scale.setScalar(SC * 1.2); } if (s.m.material === paintMat && !s.m.geometry.attributes.pbr) s.m.material = new THREE.MeshBasicMaterial({ color: s.t.def.shot }); }
+      s.tr = (s.tr || 0) + dt; if (s.tr < .016) return; s.tr = 0; const c = s.t.def.shot, p = s.m.position;
+      if (s.kind === 'bolt') FX.add(p, V(), { color: 0xffffff, size: .010, life: .16, alpha: .5 }); else if (era.id === 'gegenwart') { FX.add(p, dirR(.03), { color: 0xa8a29a, size: .018, grow: 2, life: .7, alpha: .45 }); if (s.kind === 'rocket') FX.add(p, V(), { color: 0xffa040, gain: 3, size: .024, life: .08, glow: 1 }); } else FX.add(p, dirR(.03), { ...hot(c), size: s.kind === 'shell' ? .040 : .026, life: .34 });
+    };
     const settle = (t, p) => { t.born = 0; VIS.dust(vv.set(p.x, p.y + .01, p.z), 14, 0xc4ad8a, .040, .34); };
     if (this.place) { const pl = this.place, li = this.lift; this.place = function (t, ...a) { const v = pl.call(this, t, ...a); settle(t, t.pos); return v; }; this.lift = function (t) { t.born = 1; t.mesh.scale.setScalar(t.mesh.userData.base || SC); return li.call(this, t); }; }
     const base = this.addTower; if (base) this.addTower = function (type, c, r) { const t = base.call(this, type, c, r); if (t && t.mesh) { t.born = 0; t.mesh.rotation.y = Math.floor(rnd() * 4) * PI / 2; VIS.dust(vv.set(t.pos.x, t.pos.y + .01, t.pos.z), 16, 0xc4ad8a, .045, .38); } return t; };
     const baseD = this.damage; this.damage = function (e, dmg) { const dead = e.dead; baseD.call(this, e, dmg); e.hitT = .13; if (!dead && e.dead && !e.reached) { VIS.coins(e.pos, Math.max(2, Math.round((e.def.reward || 4) / 2))); VIS.dust(vv.copy(e.pos).setY(e.pos.y + .04), 9, 0xd8cdb8, .04, .2); VIS.sparks(vv, 6, 0xffe2a0, .5, .008); } };
     const baseU = this.update; this.update = function (dt, time, cam) {
       baseU.call(this, dt, time, cam); wind.value = time;
-      for (const s of this.shots) { const kind = s.t.def.projectile, tone = era.nice ? 0 : s.t.def.shot; if (!seen.has(s)) { seen.add(s); const h = era.nice && SH[kind]; if (h) { s.m.geometry = h.geometry; s.m.material = h.material; s.m.castShadow = true; s.m.scale.setScalar(SC * 1.25); } s.kind = kind; s.t.kick = 1; const m = V().subVectors(s.last, s.m.position).normalize(); if (kind === 'ball') { const p = s.m.position.clone().addScaledVector(m, .05); FX.add(p, V(), { color: 0xffc46a, gain: 3, size: .12, life: .09, glow: 1 }); for (let i = 0; i < 7; i++) FX.add(p, m.clone().multiplyScalar(rr(.1, .5)).add(dirR(.08)), { color: 0x9a9084, size: rr(.03, .055), grow: 1.8, life: rr(.5, 1.1), drag: 3.4, alpha: .55 }); boom.position.copy(p); boom.intensity = 2.2; } else if (kind === 'ice') FX.add(s.m.position, V(), { color: 0x8fe2ff, gain: 2, size: .11, life: .14, glow: 1 }); }
+      for (const s of this.shots) { if (s.own) { ownShot(s, dt); continue; } const kind = s.t.def.projectile, tone = era.nice ? 0 : s.t.def.shot; if (!seen.has(s)) { seen.add(s); const h = era.nice && SH[kind]; if (h) { s.m.geometry = h.geometry; s.m.material = h.material; s.m.castShadow = true; s.m.scale.setScalar(SC * 1.25); } s.kind = kind; s.t.kick = 1; const m = V().subVectors(s.last, s.m.position).normalize(); if (kind === 'ball') { const p = s.m.position.clone().addScaledVector(m, .05); FX.add(p, V(), { color: 0xffc46a, gain: 3, size: .12, life: .09, glow: 1 }); for (let i = 0; i < 7; i++) FX.add(p, m.clone().multiplyScalar(rr(.1, .5)).add(dirR(.08)), { color: 0x9a9084, size: rr(.03, .055), grow: 1.8, life: rr(.5, 1.1), drag: 3.4, alpha: .55 }); boom.position.copy(p); boom.intensity = 2.2; } else if (kind === 'ice') FX.add(s.m.position, V(), { color: 0x8fe2ff, gain: 2, size: .11, life: .14, glow: 1 }); }
         s.tr = (s.tr || 0) + dt; if (s.tr > .018) { s.tr = 0; if (tone && s.t.def.glow) FX.add(s.m.position, V(), { color: tone, gain: 2.2, size: kind === 'ball' ? .040 : .020, life: .22, glow: 1 }); else if (kind === 'ball') FX.add(s.m.position, dirR(.03), { color: 0x6b645c, size: .022, grow: 1.4, life: .42, alpha: .45 }); else if (kind === 'ice') FX.add(s.m.position, dirR(.05), { color: 0x9fe8ff, gain: 1.6, size: .014, life: .35, glow: 1 }); else if (kind === 'arrow') FX.add(s.m.position, V(), { color: 0xffffff, size: .007, life: .12, alpha: .5 }); } known.set(s, 1); }
-      const now = new Set(this.shots); for (const s of prev) if (!now.has(s)) { const p = s.last; if (s.kind === 'ball') VIS.explosion(vv.copy(p)); else if (s.kind === 'ice') VIS.frostburst(vv.copy(p)); else VIS.sparks(vv.copy(p), 5, 0xffe9b0, .4, .007); } prev = [...this.shots];
-      for (const t of this.towers) { const b = t.mesh.userData.base || SC; if (t.born !== undefined && t.born < 1) { t.born = Math.min(1, t.born + dt * 2.6); const x = t.born, k = 1 + Math.sin(x * PI * 2.2) * .22 * (1 - x); t.mesh.scale.set(b * (2 - k) * (.6 + .4 * x), b * k * Math.min(1, x * 2.4), b * (2 - k) * (.6 + .4 * x)); if (x === 1) t.mesh.scale.setScalar(b); } if (t.head && t.kick !== undefined) { t.kick = Math.max(0, t.kick - dt * 4); if (t.def.projectile === 'ball') { const a = t.head.rotation.y, z = -t.kick * t.kick * .016; t.head.position.x = Math.sin(a) * z; t.head.position.z = Math.cos(a) * z; } } if (t.mesh.userData.spin && t.head) { t.head.userData.y0 ??= t.head.position.y; t.head.position.y = t.head.userData.y0 + Math.sin(time * 2 + t.c) * .004; if (rnd() < dt * 1.6) FX.add(vv.set(t.pos.x + rr(-.03, .03), t.pos.y + rr(.10, .19), t.pos.z + rr(-.03, .03)), V(0, .03, 0), { color: 0xbdf2ff, gain: 1.5, size: .010, life: 1, glow: 1 }); } }
+      const now = new Set(this.shots); for (const s of prev) if (!s.own && !now.has(s)) { const p = s.last; if (s.kind === 'ball') VIS.explosion(vv.copy(p)); else if (s.kind === 'ice') VIS.frostburst(vv.copy(p)); else VIS.sparks(vv.copy(p), 5, 0xffe9b0, .4, .007); } prev = [...this.shots];
+      for (const t of this.towers) { const b = t.mesh.userData.base || SC; if (t.born !== undefined && t.born < 1) { t.born = Math.min(1, t.born + dt * 2.6); const x = t.born, k = 1 + Math.sin(x * PI * 2.2) * .22 * (1 - x); t.mesh.scale.set(b * (2 - k) * (.6 + .4 * x), b * k * Math.min(1, x * 2.4), b * (2 - k) * (.6 + .4 * x)); if (x === 1) t.mesh.scale.setScalar(b); } if (t.head && t.kick !== undefined) { t.kick = Math.max(0, t.kick - dt * 4); if (['ball', 'rail', 'bolt'].includes(t.def.projectile)) { const a = t.head.rotation.y, z = -t.kick * t.kick * .016; t.head.position.x = Math.sin(a) * z; t.head.position.z = Math.cos(a) * z; } } if (t.mesh.userData.spin && t.head) { t.head.userData.y0 ??= t.head.position.y; t.head.position.y = t.head.userData.y0 + Math.sin(time * 2 + t.c) * .004; if (rnd() < dt * 1.6) FX.add(vv.set(t.pos.x + rr(-.03, .03), t.pos.y + rr(.10, .19), t.pos.z + rr(-.03, .03)), V(0, .03, 0), { color: 0xbdf2ff, gain: 1.5, size: .010, life: 1, glow: 1 }); } }
       for (const e of this.enemies) { if (e.hitT > 0) e.hitT -= dt; e.mesh.userData.tint = e.hitT > 0 ? [2.6, 1.9, 1.6] : e.slowT > 0 ? [.45, .85, 1.55] : null; if (e.slowT > 0 && rnd() < dt * 7) FX.add(vv.set(e.pos.x + rr(-.02, .02), e.pos.y + rr(.02, .1), e.pos.z + rr(-.02, .02)), V(0, .04, 0), { color: 0xa8ecff, gain: 1.5, size: .009, life: .5, glow: 1 }); if (dt > 0 && rnd() < dt * 2.2 * (e.def.speed / .26)) FX.add(vv.set(e.pos.x, B.top + .006, e.pos.z), V(rr(-.03, .03), .03, rr(-.03, .03)), { color: 0xa88d66, size: .016, grow: 1.6, life: .55, alpha: .35 }); e.fg.material.color.setHSL(.33 * e.hp / e.maxHp, .85, .52); }
       if (dt === 0) this.sync(); else if (this.enemies.some(e => e.mesh.userData.tint) || this.towers.some(t => t.kick > 0 || t.born < 1)) this.sync();
     }; let prev = [];
@@ -3529,7 +4187,6 @@ TK.disposeRoom = function (root) {
     button:hover{background:linear-gradient(#c47c3a,#82491d)}button:active{transform:translateY(3px);box-shadow:inset 0 1px 0 #e0a45a,0 1px 0 #2b170c}`; document.head.appendChild(css);
 })();
 
-
 </script>
 <script>
 // =====================================================================
@@ -3539,6 +4196,8 @@ TK.disposeRoom = function (root) {
 (function () {
   const CFG = TK.CFG, B = TK.board, SET = TK.settings;
   const $ = id => document.getElementById(id);
+  const snd = (n, p, v) => TK.sound && TK.sound.play(n, p, v);
+  const nope = msg => { snd('error'); toast(msg); };       // etwas geht nicht
 
   // ---------- Spielzustand ----------
   // level = null in der Eingangshalle, next = gewählte Welle, cleared = höchste geschaffte Welle in diesem Spiel,
@@ -3572,12 +4231,12 @@ TK.disposeRoom = function (root) {
     sellValue: t => Math.floor(t.spent * CFG.game.sellFactor), era: () => TK.ERAS[S.level.era], lives: () => CFG.game.castleHP,
     enter: (lv, diff) => {
       if (diff > SET.done(lv.id)) return toast(`Schaff erst ${TK.WAVES} Wellen auf „${TK.DIFFS[diff - 1].name}“.`);
-      fade(() => loadRoom(lv, diff));
+      snd('portal'); fade(() => loadRoom(lv, diff));
     },
     leave: () => {
       if (S.active && !sure('leave', 'Nochmal drücken: Die laufende Welle beginnt dann später von vorn.')) return;
       if (!S.active) saveRun();
-      fade(() => loadRoom(null));
+      snd('door'); fade(() => loadRoom(null));
     },
   };
 
@@ -3597,10 +4256,10 @@ TK.disposeRoom = function (root) {
       B.build(roomG); B.setMap(level);
       house = TK.buildHouse(roomG, shelf, S, act);
       combat = new TK.Combat(roomG, S, {
-        onKill: () => updateHud(),
+        onKill: e => { snd('die', e.pos); updateHud(); },
         onReach: e => {
           S.hp = Math.max(0, S.hp - e.def.dmg);
-          flash();
+          flash(); snd('castlehit', B.castle.position);
           if (S.hp <= 0 && !S.over) gameOver();
           updateHud();
         },
@@ -3613,7 +4272,7 @@ TK.disposeRoom = function (root) {
       player.setRoom(world.colliders, []);
     }
     hitMeshes = [...shelf.hitMeshes, ...house.hits];
-    applySetting('shadow'); vr.roomChanged();
+    applySetting('shadow'); vr.roomChanged(); if (TK.sound) TK.sound.room(level ? level.era : null);
     player.pos.set(0, 0, level ? 2.9 : 1.2); player.yaw = 0; player.pitch = level ? -0.35 : 0.02;
     vr.spawn(level ? 2.45 : 0.6);
     $('stats').hidden = !level;
@@ -3645,7 +4304,7 @@ TK.disposeRoom = function (root) {
     near: p => { const t = nearest(p); return t && (t.tower || t.item); },
     grab: (hand, p) => grab(hand, p), carry: (hand, p, dt) => moveCarry(hand, p, dt), release: (hand, p) => letGo(hand, p),
     poke: p => pokeButton(p),
-    onStart: () => { if (document.pointerLockElement) document.exitPointerLock(); mouseDrop(null); resume(); },
+    onStart: () => { if (document.pointerLockElement) document.exitPointerLock(); mouseDrop(null); resume(); if (TK.sound) TK.sound.unlock(); },
     onEnd: () => { resize(); showPanel('pause'); },
   });
 
@@ -3678,16 +4337,16 @@ TK.disposeRoom = function (root) {
   function startWave() {
     if (!S.level || fading) return;
     if (S.over) { newGame(); return toast('Neues Spiel!'); }
-    if (S.active) return toast('Die Welle läuft noch!');
+    if (S.active) return nope('Die Welle läuft noch!');
     saveRun();
     S.wave = S.next; S.active = true; S.timer = 0.5; S.frozen = false;
     S.goldMul = TK.DIFFS[S.diff].gold * (S.wave <= S.cleared ? 0.5 : 1);      // Wiederholen bringt halbes Gold
     S.queue = TK.makeWave(S.wave, TK.DIFFS[S.diff]);
-    banner('Welle ' + S.wave);
+    banner('Welle ' + S.wave); snd('wave');
     updateHud();
   }
   function chooseWave(d) {
-    if (S.active) return toast('Die Welle läuft noch!');
+    if (S.active) return nope('Die Welle läuft noch!');
     const n = Math.max(1, Math.min(S.cleared + 1, TK.WAVES, S.next + d));
     if (n === S.next) toast(d > 0 ? 'Schaff erst Welle ' + n + '.' : 'Das ist schon die erste Welle.');
     S.next = n; updateHud();
@@ -3707,7 +4366,7 @@ TK.disposeRoom = function (root) {
       S.gold += bonus;
       S.cleared = Math.max(S.cleared, S.wave); S.next = Math.min(TK.WAVES, S.wave + 1);
       if (S.wave === TK.WAVES) win();
-      else { toast(`Welle ${S.wave} geschafft! +${bonus} Gold`); saveRun(); }
+      else { snd('wavedone'); toast(`Welle ${S.wave} geschafft! +${bonus} Gold`); saveRun(); }
       updateHud();
     }
   }
@@ -3715,14 +4374,14 @@ TK.disposeRoom = function (root) {
     S.over = S.won = true;
     SET.finish(S.level.id, S.diff); SET.setRun(S.level.id, S.diff, null);
     const n = TK.DIFFS[S.diff + 1];
-    banner('Geschafft!'); if (n) setTimeout(() => toast(`„${n.name}“ ist jetzt freigeschaltet.`), 2300);
+    banner('Geschafft!'); snd('win'); if (n) setTimeout(() => toast(`„${n.name}“ ist jetzt freigeschaltet.`), 2300);
   }
-  function toggleSpeed() { if (!S.level) return; S.speed = S.speed === 1 ? 2 : 1; toast('Tempo x' + S.speed); updateHud(); }
-  function freeze() { if (S.over || !S.level) return; S.frozen = !S.frozen; toast(S.frozen ? 'Pause' : 'Weiter geht’s!'); updateHud(); }
+  function toggleSpeed() { if (!S.level) return; S.speed = S.speed === 1 ? 2 : 1; snd('click'); toast('Tempo x' + S.speed); updateHud(); }
+  function freeze() { if (S.over || !S.level) return; S.frozen = !S.frozen; snd(S.frozen ? 'pause' : 'resume'); toast(S.frozen ? 'Pause' : 'Weiter geht’s!'); updateHud(); }
   function gameOver() {
     S.over = true; S.active = false; S.queue = [];
     SET.setRun(S.level.id, S.diff, null);
-    banner('Niederlage');
+    banner('Niederlage'); snd('lose');
   }
 
   // ---------- Kaufen ----------
@@ -3730,24 +4389,24 @@ TK.disposeRoom = function (root) {
   const vA = new THREE.Vector3(), vB = new THREE.Vector3();
   function buyTower(slot) {
     const def = TK.TOWERS[slot.id];
-    if (S.over) return toast('Starte erst ein neues Spiel.');
-    if (S.gold < def.cost) return toast('Nicht genug Gold.');
+    if (S.over) return nope('Starte erst ein neues Spiel.');
+    if (S.gold < def.cost) return nope('Nicht genug Gold.');
     const free = bench.filter(t => !t).length - Object.values(carries).filter(c => c.t).length;
-    if (free <= 0) return toast('Die Ablage am Tisch ist voll.');
+    if (free <= 0) return nope('Die Ablage am Tisch ist voll.');
     S.gold -= def.cost;
     const t = combat.makeTower(slot.id);
     slot.item.getWorldPosition(t.mesh.position);
     toBench(t, bench.indexOf(null));
-    toast(def.name + ' liegt auf der Ablage am Tisch.');
+    snd('buy'); toast(def.name + ' liegt auf der Ablage am Tisch.');
     updateHud();
   }
   function buySlot() {
-    if (S.over) return toast('Starte erst ein neues Spiel.');
-    if (S.slots >= TK.SLOTS.max) return toast('Mehr Türme passen nicht.');
+    if (S.over) return nope('Starte erst ein neues Spiel.');
+    if (S.slots >= TK.SLOTS.max) return nope('Mehr Türme passen nicht.');
     const cost = TK.SLOTS.cost(S.slots);
-    if (S.gold < cost) return toast(`Ein Turmplatz kostet ${cost} Gold.`);
+    if (S.gold < cost) return nope(`Ein Turmplatz kostet ${cost} Gold.`);
     S.gold -= cost; S.slots++;
-    toast(`Du darfst jetzt ${S.slots} Türme aufstellen.`); vr.pulse(0.6, 60);
+    snd('slot'); toast(`Du darfst jetzt ${S.slots} Türme aufstellen.`); vr.pulse(0.6, 60);
     updateHud();
   }
 
@@ -3758,21 +4417,21 @@ TK.disposeRoom = function (root) {
   }
   function lift(t) {                             // Turm aufnehmen, Herkunft merken
     if (t.placed) {
-      if (S.active) { toast('Umstellen geht nur zwischen den Wellen.'); return null; }
+      if (S.active) { nope('Umstellen geht nur zwischen den Wellen.'); return null; }
       const from = { c: t.c, r: t.r };
-      combat.lift(t); updateHud(); return { t, from };
+      combat.lift(t); snd('grab', t.mesh.position); updateHud(); return { t, from };
     }
     const i = bench.indexOf(t); if (i < 0) return null;
-    bench[i] = null; t.fly = null;
+    bench[i] = null; t.fly = null; snd('grab', t.mesh.position);
     return { t, from: { slot: i } };
   }
   const roomLeft = () => combat.towers.length + combat.all.filter(t => t.goal).length < S.slots;
-  const onTable = (t, c, r) => { combat.place(t, c, r); if (wild) wild.scare(c, r); };
+  const onTable = (t, c, r) => { combat.place(t, c, r); snd('place', t.pos); if (wild) wild.scare(c, r); };
   const whyNot = ({ c, r }) => !B.canBuild(c, r) ? ({ 5: 'Auf dem Wasser kann kein Turm stehen.', 6: 'Hier steht ein Baum.' }[B.grid[c] && B.grid[c][r]] || 'Hier kann kein Turm stehen.')
     : !roomLeft() ? `Nur ${S.slots} Türme erlaubt. Kauf einen Turmplatz dazu.` : null;
   // Turm im Bogen auf ein Feld schießen. Das Feld ist reserviert, bis er landet.
   function launch(t, cell, hand) {
-    combat.reserve(t, cell.c, cell.r);
+    combat.reserve(t, cell.c, cell.r); snd('launch', t.mesh.position);
     const from = t.mesh.position.clone(), to = B.toWorld(cell.c, cell.r), d = from.distanceTo(to);
     t.fly = { from, to, k: 0, speed: 1 / (0.3 + d * 0.13), high: 0.25 + d * 0.16, spin: t.mesh.rotation.y, land: () => {
       combat.unreserve(t); onTable(t, cell.c, cell.r); combat.puff(t.pos, 0x9b8a6a, 10); vr.thud(hand); updateHud();
@@ -3783,11 +4442,11 @@ TK.disposeRoom = function (root) {
     const no = to && to.cell && whyNot(to.cell);
     if (to && to.sell) {
       const v = Math.floor(t.spent * CFG.game.sellFactor);
-      S.gold += v; combat.puff(t.hidden ? house.sellPos : t.mesh.position, 0xd9b23a, 12); combat.destroy(t); toast(`Verkauft: +${v} Gold`);
+      S.gold += v; combat.puff(t.hidden ? house.sellPos : t.mesh.position, 0xd9b23a, 12); combat.destroy(t); snd('sell', house.sellPos); toast(`Verkauft: +${v} Gold`);
     } else if (to && to.cell && !no) {
       if (to.fly) launch(t, to.cell, hand); else { onTable(t, to.cell.c, to.cell.r); vr.thud(hand); }
     } else {
-      if (no) toast(no);
+      if (no) nope(no);
       if (!(to && to.bench) && from.c != null && !whyNot(from)) onTable(t, from.c, from.r);
       else {
         let i = to && to.slot != null ? to.slot : from.slot;
@@ -3829,7 +4488,7 @@ TK.disposeRoom = function (root) {
     if (!S.level || !vr.aim(ray, hand)) return false;
     const h = ray.intersectObjects([...hitMeshes, ...combat.all.filter(t => !t.hidden && !t.fly).map(t => t.hit)], false)[0];
     const t = h && h.object.userData.tower; if (!t || Object.values(carries).some(c => c.t === t)) return false;
-    if (!nearTable()) { toast(TOO_FAR); return false; }
+    if (!nearTable()) { nope(TOO_FAR); return false; }
     const c = lift(t); if (!c) return false;
     c.off = new THREE.Vector3(0, -0.07, 0); c.pull = 1;
     carries[hand] = c; return true;
@@ -3849,7 +4508,7 @@ TK.disposeRoom = function (root) {
   function shoot(hand) {                         // Zeigefinger: sofort schießen, bei falschem Ziel in der Hand behalten
     const c = carries[hand]; if (!c || !c.t) return false;
     const to = carryTarget(hand); if (!to) return false;
-    const no = to.cell && whyNot(to.cell); if (no) { toast(no); return false; }
+    const no = to.cell && whyNot(to.cell); if (no) { nope(no); return false; }
     delete carries[hand]; drop(c, to, hand); return true;
   }
   function handTarget(m) {                       // Turm direkt über Feld, Ablage oder Kiste gehalten?
@@ -3895,7 +4554,7 @@ TK.disposeRoom = function (root) {
     $('held').textContent = t ? 'In der Hand: ' + t.def.name + '  (Rechtsklick: zurückstellen)' : '';
   }
   function mouseTake(t) {
-    if (!nearTable()) return toast(TOO_FAR);
+    if (!nearTable()) return nope(TOO_FAR);
     const c = lift(t); if (!c) return;
     t.hidden = true; carries.mouse = S.mouseCarry = c; showMouseCarry(t);
   }
@@ -3949,10 +4608,10 @@ TK.disposeRoom = function (root) {
     lastHit = null;
     hover = pick();
     const ui = hover && hover.ui, slot = hover && hover.slot;
-    if (ui !== lastUi) { if (lastUi && lastUi.hover) lastUi.hover(false); if (ui && ui.hover) ui.hover(true); lastUi = ui; }
+    if (ui !== lastUi) { if (lastUi && lastUi.hover) lastUi.hover(false); if (ui && ui.hover) ui.hover(true); lastUi = ui; if (ui) snd('tick'); }
     if (slot !== lastSlot) {
       for (const s of shelf.slots) { s.frame.visible = s === slot; if (s.tag) s.tag.mesh.scale.setScalar(s === slot ? 1.15 : 1); }
-      lastSlot = slot;
+      lastSlot = slot; if (slot) snd('tick');
     }
     let hint = '', above = null, beside = null;
     const mc = carries.mouse;
@@ -3997,19 +4656,19 @@ TK.disposeRoom = function (root) {
     if (hover.slot) return useSlot(hover.slot);
     if (hover.ui) return hover.ui.use();
     const { cell, tower } = hover;
-    if (carries.mouse) { const no = cell && whyNot(cell); if (no) return toast(no); }
+    if (carries.mouse) { const no = cell && whyNot(cell); if (no) return nope(no); }
     if (carries.mouse) return mouseDrop(cell ? { cell } : { bench: true, slot: tower && tower.slot });
     if (tower) { if (vr.active) toast(nearTable() ? 'Nimm den Turm mit der Greiftaste.' : TOO_FAR); else mouseTake(tower); }
   }
   function useSlot(s) {
     if (s.kind === 'tower') return buyTower(s);
-    if (s.id === 'drawer1') { s.isOpen = !s.isOpen; return; }
+    if (s.id === 'drawer1') { s.isOpen = !s.isOpen; snd('drawer'); return; }
     if (s.drawerObj) s.drawerObj.userData.open = 1;
     if (s.kind === 'locked') return toast(s.title.replace(' – bald', '') + ': kommt in einer späteren Version.');
     if (s.id === 'wave') startWave();
     if (s.id === 'slot') buySlot();
     if (s.id === 'speed') toggleSpeed();
-    if (s.id === 'help') { S.page = S.page == null ? 0 : S.page + 1 < TK.GUIDE.length ? S.page + 1 : null; updateHud(); }
+    if (s.id === 'help') { snd('page'); S.page = S.page == null ? 0 : S.page + 1 < TK.GUIDE.length ? S.page + 1 : null; updateHud(); }
     if (s.id === 'restart' && sure('restart', 'Nochmal drücken, um wirklich neu zu beginnen.')) { newGame(); toast('Neues Spiel gestartet.'); }
   }
   // Rückfrage, falls gerade ein Spiel läuft
@@ -4152,6 +4811,7 @@ TK.disposeRoom = function (root) {
       s.drawerObj.position.z = CFG.shelf.d - 0.01 + o * 0.18;
       s.drawerObj.userData.open = Math.max(0, o - dt * 0.8);
     }
+    if (TK.sound) TK.sound.frame(camera, dt, S.mode === 'paused' || (vr.active && !vr.visible));
     renderer.clear();
     renderer.render(scene, camera);
     if (S.mode === 'play' && !vr.active) { renderer.clearDepth(); renderer.render(player.armScene, player.armCam); }
@@ -4167,4 +4827,3 @@ TK.disposeRoom = function (root) {
 </script>
 </body>
 </html>
-

@@ -1,46 +1,34 @@
-# Antwort der Visual-KI
+# Stand vom 29.12.2026, abends: neue Türme, Sounds, Höhe
 
-Stand: 29.12.2026, passend zu eurer `index.html` mit Schießen, Landschaft und Anzeige über dem Regal.
+Dieses Mal hat der Nutzer auch Mechanik direkt bei mir beauftragt. Bitte ab diesem Stand weiterarbeiten.
+Projektdatei `TableKnights-Visuals-zurueck.txt` wie gewohnt zerlegen (enthält nur neue und geänderte Dateien), dann `node build.mjs`.
 
-## So übernehmt ihr es
+## Neu
 
-1. Die Projektdatei `TableKnights-Visuals-zurueck.txt` wie gewohnt zerlegen (Zeilen `=====DATEI: …=====`).
-2. Neu sind `js/visuals.js` und **eine Zeile in `game/index.html`**, direkt vor `js/main.js`:
-   `<script src="js/visuals.js"></script>`. Beides bitte behalten.
-3. `node build.mjs` packt wie bisher alles in eine Datei. Im Repository gibt es keine eigene `visuals.js` mehr,
-   die Zeile mit `document.write(...)` aus der alten Anleitung entfällt.
-4. Bitte ab jetzt von diesem Stand aus weiterarbeiten.
+- **Höhe in VR:** rechter Stick hoch/runter, drücken = zurücksetzen. Gespeichert in `TK.settings.height`, kommt zu `pose` (Sitzen) dazu.
+- **`js/sounds.js`:** `TK.sound.play(name, ort)`, `hum(kanal, name, ort)` für Dauertöne, `room(zeitalter)`, `frame(...)` pro Bild.
+  Neue Einstellung `sound` (laut, leise, aus). Alle Sounds werden per Code erzeugt.
+- **`js/arsenal.js`:** Waffen der großen Türme und Flieger. `combat.js` ruft nur `fire`, `update` und `clear` auf.
+- **Drei neue Turmplätze** im Regal: `siege`, `arcane`, `flyer`. Der Platzhalter „Mauer“ ist dafür weggefallen.
 
-## Geändert
+| Schlüssel | Gold | Mittelalter | Gegenwart | Zukunft |
+|---|---|---|---|---|
+| `siege` | 130 | Ballista | Mörser | Lasermörser |
+| `arcane` | 190 | Magierturm | Railgun | Plasma-Raketenwerfer |
+| `flyer` | 320 | Drachenturm | Helikopterstation | Drohnenschwarm |
 
-| Datei | Was |
-|---|---|
-| `js/towers.js` | sechs neue Türme für Gegenwart und Zukunft |
-| `js/landscape.js` | Bäume, See, Fluss, Brücken, Rehe, Roboter-Reh, Vögel, Drohnen. `TK.Wildlife` unverändert |
-| `js/eras.js` | Räume, Soldat, Roboter, Bunker, Raumstation, Lichtfarben. `TK.setEra` unverändert |
-| `js/textures.js` | neu: `brick`, `parkett`, `marble` |
-| `js/visuals.js` (neu) | Oberflächen, Licht, Effekte, bewegtes Wasser, Spielfelder, Fensterblick, Tore, Halle, Figuren des Mittelalters |
-| `game/index.html` | eine Zeile (siehe oben) |
+## Wichtig für neue Mechanik
 
-Alle anderen Dateien sind unverändert. Ohne `visuals.js` läuft das Spiel mit den neuen Modellen im einfachen Aussehen.
+- Werte je Zeitalter stehen in `config.js` unter `TK.TOWERS[…].era`, `TK.setEra` trägt sie ein.
+- `TK.TOWER_SKINS` hat neu `sfx`, `hit`, bei `flyer` auch `unit` und `pivots`.
+- Effekte laufen über `combat.fx(art, ort, radius, farbe, ziel)`, das Grafikpaket ersetzt die Funktion.
+- `TK.board.showRange` zeigt bei Reichweite über 4 keinen Kreis (Flieger erreichen den ganzen Tisch).
 
-## Gut zu wissen
+## Gemessen (ein Turm, Welle 34, Mittel, Schaden im Schnitt über vier Plätze)
 
-- `visuals.js` ersetzt zur Laufzeit `TK.tex.mat/color/texMat`, `TK.boxGeo`, `TK.bake`, `TK.Pool` und umhüllt `TK.setEra`,
-  `TK.buildWorld`, `TK.buildLobby`, `TK.board.build/setMap`, `TK.Combat`, `TK.Player`, `TK.buildVR`. Diese Namen und
-  Rückgabewerte bitte beibehalten.
-- Die Wegplatten aus `board.js` werden ausgeblendet, der Weg liegt in der Bodenfläche. Neue Wege und Flüsse gehen ohne Anpassung.
-- Leuchtfarben kosten keinen eigenen Zeichenaufruf mehr.
-- Mit Fluss getestet: `[[28, 18], [28, 14], [22, 14], [22, 17], [15, 17]]`, in allen drei Leveln.
+Bogenturm-Klasse rund 95, Kanone 117, `siege` 370, `arcane` 510 bis 580, `flyer` 630 bis 650.
 
-## Noch Platzhalter
+## Offen
 
-- Regalfächer „bald“ (Ballista, Magierturm, Mauer, Upgrades) zeigen weiter Kisten und Bücher.
-- Schilder und Plakate sehen in allen Zeitaltern gleich aus (Pergament).
-- Die Bilder der Level in der Eingangshalle sind eure Pixelbilder, nur mit neuen Rahmen.
-
-## Wünsche an die Mechanik
-
-1. Eigene Schuss-Art je Turm in `TK.TOWER_SKINS`, z. B. `beam: true` für den Laserturm. Dann kann ich einen echten Strahl zeichnen.
-2. `T.board` könnte Farben aus `TK.theme` nehmen, dann passen Schilder zum Zeitalter.
-3. Ein Ereignis, wenn eine Welle geschafft ist (z. B. `events.onWave`), für Feuerwerk oder Jubel.
+- Regalfach „Upgrades“ und Schublade „Statistik“ sind noch Platzhalter.
+- Das Wellen-Balancing ist noch nicht auf die stärkeren Türme abgestimmt (`TK.hpCurve`).
