@@ -7,8 +7,11 @@
 In jeder neuen `index.html` muss diese eine Zeile **direkt vor dem letzten `<script>`-Block (Hauptprogramm)** stehen:
 
 ```html
-<script src="visuals.js"></script>
+<script>document.write('<script src="visuals.js?t=' + Date.now() + '"><\/script>')</script>
 ```
+
+Die Uhrzeit in der Adresse sorgt dafür, dass der Browser nie eine alte Grafikdatei aus dem Zwischenspeicher nimmt.
+Alt und neu gemischt stürzt das Spiel beim Laden ab, und der VR-Knopf fehlt.
 
 Fehlt sie oder die Datei, läuft das Spiel im alten Aussehen weiter.
 
@@ -48,5 +51,5 @@ Fertige Grafik für ein Zeitalter kommt in `visuals.js`, nicht in `index.html` o
 
 ## Wenn index.html mit `build.mjs` gebaut wird
 
-`build.mjs` muss die Zeile `<script src="visuals.js"></script>` vor dem letzten `<script>`-Block mit ausgeben.
+`build.mjs` muss die Zeile `<script>document.write('<script src="visuals.js?t=' + Date.now() + '"><\/script>')</script>` vor dem letzten `<script>`-Block mit ausgeben.
 Sonst fehlt nach jedem Bauen die Grafik.

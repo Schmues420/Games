@@ -1,6 +1,6 @@
 /* =====================================================================
    TableKnights – Grafikpaket
-   Einbinden: <script src="visuals.js"></script> direkt VOR dem letzten
+   Einbinden: siehe VISUALS.md, direkt VOR dem letzten
    <script>-Block (Hauptprogramm) der index.html. Ohne diese Zeile läuft
    das Spiel im alten Aussehen weiter.
 
