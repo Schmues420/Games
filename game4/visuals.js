@@ -9,7 +9,7 @@
      TK.boxGeo, TK.bake, TK.Pool   (gleiche Schnittstelle, schönere Kanten + PBR)
      TK.models.*         Figuren, Türme, Burg, Gegenstände
      TK.buildWorld       Raum und Licht (gleiche Rückgabewerte)
-   und hängt sich an TK.board.build/setMap, TK.Combat und TK.buildVR an.
+   und hängt sich an TK.setEra, TK.board.build/setMap, TK.Combat und TK.buildVR an.
    Neue Türme und Gegner der Spiellogik funktionieren automatisch weiter,
    auch wenn es hier noch kein eigenes Modell dafür gibt.
    ===================================================================== */
@@ -19,6 +19,11 @@
   const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), PI = Math.PI, mix = (a, b, t) => a + (b - a) * t, clamp = THREE.MathUtils.clamp;
   let seed = 90210; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), rr = (a, b) => a + rnd() * (b - a);
   const T = TK.tex, B = TK.board, CFG = TK.CFG, SC = TK.SCALE;
+
+  /* Zeitalter: era.nice = Mittelalter mit eigenem Raum und eigenen Modellen. Eingangshalle (id null) und die
+     anderen Zeitalter behalten Aufbau und Modelle der Spiellogik und bekommen Material, Licht und Effekte. */
+  const era = { id: TK.setEra ? null : 'mittelalter', get nice() { return this.id === 'mittelalter'; }, fresh: true };
+  const share = m => { m.userData.shared = true; return m; };           // gemeinsam benutzt: TK.disposeRoom lässt es in Ruhe
 
   /* ───────────── Texturen: beim Start auf der Grafikkarte gemalt ───────────── */
   const GL = `
@@ -78,7 +83,7 @@
       if (room) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvWp=(modelMatrix*vec4(transformed,1.)).xyz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;'); }
       s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `float roughnessFactor=clamp(roughness*diffuseColor.a*2.,.05,1.);${room ? AO : ''}`);
     };
-    m.customProgramCacheKey = () => 'tk' + !!room; return m;
+    m.customProgramCacheKey = () => 'tk' + !!room; return share(m);
   }
   /* Lackfarbe: ein einziges Material für alle einfarbigen Teile. Metall, Rauheit und Leuchten stecken in den Eckpunkten. */
   const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
@@ -86,9 +91,9 @@
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 pbr; varying vec3 vPbr;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr=pbr;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPbr;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vPbr.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vPbr.x;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vPbr.z;');
   };
-  paintMat.customProgramCacheKey = () => 'tkpaint';
+  paintMat.customProgramCacheKey = () => 'tkpaint'; share(paintMat);
   const pcache = {};
-  const P = (hex, m = 0, r = .7, e = 0) => { const k = [hex, m, r, e].join(); if (pcache[k]) return pcache[k]; const q = new THREE.MeshStandardMaterial({ color: hex, metalness: m, roughness: r, emissive: e ? hex : 0, emissiveIntensity: e }); q.userData.pbr = [m, r, e]; return (pcache[k] = q); };
+  const P = (hex, m = 0, r = .7, e = 0) => { const k = [hex, m, r, e].join(); if (pcache[k]) return pcache[k]; const q = new THREE.MeshStandardMaterial({ color: hex, metalness: m, roughness: r, emissive: e ? hex : 0, emissiveIntensity: e }); q.userData.pbr = [m, r, e]; share(q); return (pcache[k] = q); };
   const steel = h => P(h, .92, .30), GOLD = P(0xf0b53c, 1, .24), IRON = P(0x3a3d43, .85, .42), BRONZE = P(0xb87b3c, 1, .30);
 
   const tex = {}; for (const k of Object.keys(KIND)) tex[k] = tile(k);
@@ -99,9 +104,9 @@
   T.mat = function (key, opts) {                                        // ersetzt den Material-Lieferanten der Spiellogik
     if (mcache[key]) return mcache[key]; let m; const nm = key[0] === 't' && Object.keys(NAMES).filter(n => key.startsWith('t' + n)).sort((a, b) => b.length - a.length)[0];
     if (nm) m = M(nm, opts.color); else if (key[0] === 'c' && !opts.map && !opts.emissive && !opts.transparent) m = P(opts.color); else m = new THREE.MeshStandardMaterial({ roughness: .6, ...opts });
-    return (mcache[key] = m);
+    return (mcache[key] = share(m));
   };
-  T.color = hex => T.mat('c' + hex, { color: hex }); T.texMat = (name, tint = 0xffffff) => T.mat('t' + name + tint, { map: T[name], color: tint });
+  T.color = hex => T.mat('c' + hex, { color: hex }); const real = n => T.real ? T.real(n) : n; T.texMat = (name0, tint = 0xffffff, name = real(name0)) => T.mat('t' + name + tint, { map: T[name], color: tint });
 
   /* ───────────── Geometrie: Quader mit gebrochenen Kanten ───────────── */
   const gcache = {};
@@ -232,7 +237,7 @@
   const wind = { value: 0 }, flagTex = (() => { const c = document.createElement('canvas'); c.width = 210; c.height = 120; const g = c.getContext('2d'); g.fillStyle = '#2f69b5'; g.fillRect(0, 0, 210, 120); g.fillStyle = '#f2c94c'; g.fillRect(0, 0, 210, 9); g.fillRect(0, 111, 210, 9); g.translate(105, 62); g.beginPath(); g.moveTo(-34, 24); g.lineTo(-40, -22); g.lineTo(-18, -2); g.lineTo(0, -32); g.lineTo(18, -2); g.lineTo(40, -22); g.lineTo(34, 24); g.fill(); g.fillRect(-34, 28, 68, 8); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const flagMat = new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: .85 }); flagMat.onBeforeCompile = s => { s.uniforms.wind = wind; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wind;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat k=position.z/.105; transformed.x+=sin(k*6.5-wind*7.)*.011*k; transformed.y+=sin(k*4.-wind*5.)*.004*k-.006*k*k;'); };
 
-  MD.gate = function () {
+  const oldGate = MD.gate; MD.gate = function () {
     const g = new THREE.Group(), w = M('tableWood', 0xffd8b0); for (const z of [-1, 1]) { put(g, cyl(.020, .023, .235, 8, 1, 2), M('log', 0xb08a68), 0, .117, z * .098); put(g, cone(.021, .034, 8), M('log', 0xb08a68), 0, .251, z * .098); put(g, tor(.0225, .0032, 5, 12), IRON, 0, .175, z * .098, PI / 2); for (let i = 1; i < 4; i++) { put(g, cyl(.013, .015, .150 - i * .012, 7, 1, 1), M('log', 0x9a7452), -.004, .072 - i * .006, z * (.098 + i * .030)); put(g, cone(.0135, .024, 7), M('log', 0x9a7452), -.004, .159 - i * .012, z * (.098 + i * .030)); } }
     put(g, box(.030, .034, .250, 6), w, 0, .205); put(g, box(.036, .010, .262, 6), w, 0, .227); put(g, shape([[-.050, .036], [.050, .036], [.050, -.022], [.026, -.050], [0, -.026], [-.026, -.050], [-.050, -.022]], .004), P(0xa82c24, 0, .85), .020, .165, 0, 0, PI / 2); put(g, sph(.013, 10, 8), P(0xeee4cf, 0, .6), .025, .176); put(g, box(.010, .009, .013), P(0xeee4cf, 0, .6), .026, .164); for (const z of [-1, 1]) { put(g, sph(.0034, 6, 5), P(0x120a08), .036, .178, z * .0052); put(g, cone(.004, .017, 5), P(0xe0cfa8), .022, .190, z * .013, z * .5); put(g, cyl(.0035, .0025, .040, 6), WOODP, .028, .150, z * .098, 0, 0, -.45); put(g, cyl(.0062, .0040, .012, 7), IRON, .038, .172, z * .098, 0, 0, -.45); }
     return g;
@@ -257,17 +262,26 @@
     const tube = (r0, r1, a, b, m, tv) => put(g, uvScale(new THREE.CylinderGeometry(r1 * k, r0 * k, (b - a) * k, 20, 6), 1.2, tv), m, 0, -.028 * k, (a + b) / 2 * k, PI / 2, 0, 0, false);
     tube(.0345, .0375, .058, .108, le, .4); for (const z of [.060, .106]) put(g, tor(.0372 * k, .0030 * k, 6, 26), GOLD, 0, -.028 * k, z * k, 0, 0, 0, false); const sl = tube(.0395, .052, .108, len, cl, (len - .1) * 4), q = sl.geometry.attributes.position; for (let i = 0; i < q.count; i++) { const y = q.getY(i) / k, w = 1 + Math.sin(y * 95 + Math.atan2(q.getZ(i), q.getX(i)) * 2) * .035; q.setX(i, q.getX(i) * w); q.setZ(i, q.getZ(i) * w); } sl.geometry.computeVertexNormals();
   }
+  if (TK.setEra) {
+    MD.ritter = MD.knight; MD.burg = MD.castle; for (const k of ['archer', 'cannon', 'frost']) TK.TOWER_SKINS.mittelalter[k].model = MD[k];
+    const niceGate = MD.gate; MD.gate = () => era.nice ? niceGate() : oldGate();
+    const old = TK.setEra; TK.setEra = function (id) { old.call(this, id); resetRoom(id || null); };
+  }
   const isOldArm = g => g.children && g.children.some(c => c.isMesh && c.material === T.texMat('skin')) && g.children.some(c => c.isMesh && c.material === T.texMat('sleeve'));
   const thumbSide = g => { const c = g.children.filter(o => o.isMesh && Math.abs(o.position.x) > .02)[0]; return c && c.position.x > 0 ? -1 : 1; };
   const bakeRaw = TK.bake; TK.bake = function (root, skip) { if (isOldArm(root)) { const s0 = thumbSide(root); root.children.filter(c => c.isMesh).forEach(c => c.removeFromParent()); armModel(root, s0, 1.12, .30); } return bakeRaw(root, skip); };
   const OldPlayer = TK.Player;
   if (OldPlayer) TK.Player = function (...a) { OldPlayer.apply(this, a); for (const arm of [this.rightArm, this.leftArm]) if (arm && isOldArm(arm)) { const s0 = thumbSide(arm), h = new THREE.Group(); arm.children.filter(c => c.isMesh).forEach(c => c.removeFromParent()); h.position.z = -.47; armModel(h, s0, 1.65, .33); TK.bake(h); arm.add(h); } };
+  share(ICE);
   VIS.kit = { put, box, cyl, cone, sph, tor, shape, ring, M, P, steel, GOLD, IRON, BRONZE, ICE, crystal, V };   // Baukasten für weitere Modelle
 
   /* ───────────── Raum: Blockhütte am Abend ───────────── */
   const live = [];                                                      // Dinge, die sich pro Bild bewegen: f(dt, time)
-  const flames = [], torches = [];                                      // [Position, Größe]
+  const core = [], flames = [], torches = [];                           // core: läuft in jedem Raum; flames: [Position, Größe]
+  function resetRoom(id) { era.id = id; era.fresh = true; live.length = flames.length = torches.length = coins.length = FX.L.length = 0; VIS.fire = VIS.spot = VIS.shelfLight = growth = gateF = coinM = null; }
+  const OldWorld = TK.buildWorld;
   TK.buildWorld = function (scene) {
+    if (!era.nice) return OldWorld.call(this, scene);
     const W = R.w, D = R.d, H = R.h, colliders = [], room = { room: 1 }, tx = TB.x, tz = TB.z, topY = TB.top;
     const log = M('log', undefined, { room: 1, side: THREE.FrontSide }), beam = M('beam', 0xffe8d0), dark = M('tableWood', 0xffd2a6, room), stone = M('stone', 0xd8c8b4, room);
     // Boden mit breiten Dielen
@@ -303,7 +317,7 @@
       const x = W / 2 - .5, z = D / 2 - .5; barrel(x - .05, z); barrel(x - .62, z + .08, 0, 0, .8); barrel(x - .02, z - .62, 0, 0, 1.9); put(scene, box(.50, .42, .46, 1.7, .012), M('crate', undefined, room), x - .28, .87, z + .04, 0, .3); candle(scene, x + .04, .66, z - .62, .13); colliders.push({ x0: W / 2 - 1.5, z0: D / 2 - 1.45, x1: W / 2, z1: D / 2 }); }
     // Waffenständer links, Schilde, Truhe, Teppich
     { const g = new THREE.Group(); g.position.set(-W / 2 + .45, 0, -2.6); g.rotation.y = PI / 2; scene.add(g); put(g, box(1.0, .10, .36, 2), dark, 0, .05, 0); put(g, box(1.0, .07, .10, 2), dark, 0, 1.02, -.06); for (const s of [-1, 1]) put(g, box(.08, 1.1, .09, 2), dark, s * .46, .55, -.06); for (let i = 0; i < 4; i++) { const x = -.32 + i * .21; if (i % 2) { put(g, cyl(.013, .013, 2.05, 8), WOODP, x, 1.10, .04, -.06); put(g, cone(.034, .17, 6), steel(0xd5dae0), x, 2.18, -.026, -.06); put(g, box(.10, .20, .006), P(i > 1 ? 0x2a5b96 : 0x9c2f26, 0, .9), x + .055, 1.95, -.01, -.06); } else { put(g, box(.052, .92, .014), steel(0xe0e5ea), x, .60, .04, -.08); put(g, box(.25, .032, .036), GOLD, x, 1.07, .002, -.08); put(g, cyl(.015, .015, .17, 8), M('leather'), x, 1.17, -.006, -.08); put(g, sph(.026, 10, 8), GOLD, x, 1.27, -.014); } } colliders.push({ x0: -W / 2, z0: -3.15, x1: -W / 2 + .75, z1: -2.05 }); }
-    for (const [x, z, ry, c, k] of [[-W / 2 + .05, 2.75, PI / 2, 0x2a5b96, 0], [-4.1, -D / 2 + .05, 0, 0x9c2f26, 1], [3.9, -D / 2 + .05, 0, 0x2f6b3a, 0]]) shield(scene, x, z < -5 && TK.MAPS ? 3.45 : 2.45, z, 1.0, c, k, ry); for (const [x, c] of [[-1.95, 0x9c2f26], [1.95, 0x2a5b96]]) banner(scene, x, TK.MAPS ? 4.18 : 3.55, -D / 2 + .06, 0, c);
+    for (const [x, z, ry, c, k] of [[-W / 2 + .05, 2.75, PI / 2, 0x2a5b96, 0], [-4.1, -D / 2 + .05, 0, 0x9c2f26, 1], [3.9, -D / 2 + .05, 0, 0x2f6b3a, 0]]) shield(scene, x, z < -5 && (TK.MAPS || TK.LEVELS) ? 3.45 : 2.45, z, 1.0, c, k, ry); for (const [x, c] of [[-1.95, 0x9c2f26], [1.95, 0x2a5b96]]) banner(scene, x, (TK.MAPS || TK.LEVELS) ? 4.18 : 3.55, -D / 2 + .06, 0, c);
     { const g = new THREE.Group(); g.position.set(-W / 2 + .62, 0, 3.15); g.rotation.y = PI / 2 + .12; scene.add(g); put(g, box(.86, .36, .50, 1.6, .012), M('crate', 0xc89a70, room), 0, .19); const lid = new THREE.CylinderGeometry(.25, .25, .86, 16, 1, false, 0, PI); lid.rotateZ(PI / 2); put(g, uvScale(lid, 2, 2), M('crate', 0xc89a70, room), 0, .37, 0, -PI / 2 + PI / 2); for (const x of [-.36, 0, .36]) { put(g, box(.05, .38, .515), IRON, x, .19); const q = new THREE.TorusGeometry(.254, .010, 5, 18, PI); put(g, q, IRON, x, .37, 0, 0, PI / 2); } put(g, box(.11, .13, .03), GOLD, 0, .34, .26); colliders.push({ x0: -W / 2, z0: 2.65, x1: -W / 2 + .95, z1: 3.65 }); }
     { const rug = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 4.7), rugMat); rug.rotation.x = -PI / 2; rug.position.set(tx, .006, tz); rug.receiveShadow = true; rug.userData.live = 1; scene.add(rug); }
 
@@ -346,8 +360,11 @@
     const pts = B.pathPts.map(p => new THREE.Vector2(p.x, p.z)), n = pts.length, K = mapNow().castle, a = B.toWorld(K.c0, K.r0), b = B.toWorld(K.c1, K.r1), c = TB.cell; ground.mask ??= new THREE.WebGLRenderTarget(1024, Math.round(1024 * TB.rows / TB.cols), { depthBuffer: false });
     return new THREE.ShaderMaterial({ depthTest: false, uniforms: { p: { value: pts }, o: { value: new THREE.Vector4(TB.x - TB.cols * c / 2, TB.z - TB.rows * c / 2, TB.cols * c, TB.rows * c) }, k: { value: new THREE.Vector4((a.x + b.x) / 2, (a.z + b.z) / 2, Math.abs(b.x - a.x) / 2 + c / 2, Math.abs(b.z - a.z) / 2 + c / 2) } }, vertexShader: 'varying vec2 u; void main(){ u=uv; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: `varying vec2 u; uniform vec2 p[${n}]; uniform vec4 o,k; void main(){ vec2 q=vec2(o.x+u.x*o.z,o.y+(1.-u.y)*o.w); float d=9.; for(int i=0;i<${n - 1};i++){ vec2 a=q-p[i],b=p[i+1]-p[i]; d=min(d,length(a-b*clamp(dot(a,b)/dot(b,b),0.,1.))); } vec2 e=abs(q-k.xy)-k.zw; float y=length(max(e,0.))+min(max(e.x,e.y),0.); gl_FragColor=vec4(clamp(d/${(c * 2).toFixed(4)},0.,1.),clamp(.5+y/${(c * 2).toFixed(4)},0.,1.),0.,1.); }` });
   }
-  VIS.refreshPath = renderer => { const m = buildMask(), s = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), old = renderer.getRenderTarget(); q.frustumCulled = false; s.add(q); renderer.setRenderTarget(ground.mask); renderer.render(s, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)); renderer.setRenderTarget(old); m.dispose(); };
+  const flat = (renderer, f) => { const x = renderer.xr.enabled; renderer.xr.enabled = false; try { return f(); } finally { renderer.xr.enabled = x; } };   // auch bei laufender Brille normal malen
+  VIS.refreshPath = renderer => flat(renderer, () => { const m = buildMask(), s = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m), old = renderer.getRenderTarget(); q.frustumCulled = false; s.add(q); renderer.setRenderTarget(ground.mask); renderer.render(s, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)); renderer.setRenderTarget(old); m.dispose(); });
+  let groundM = null;
   function groundMaterial() {
+    if (groundM) return groundM;
     ground.mask = new THREE.WebGLRenderTarget(1024, Math.round(1024 * TB.rows / TB.cols), { depthBuffer: false }); const m = new THREE.MeshStandardMaterial({ map: tex.grass.map, normalMap: tex.grass.normalMap, roughness: 1 });
     m.onBeforeCompile = s => { Object.assign(s.uniforms, { dC: { value: tex.dirt.map }, dN: { value: tex.dirt.normalMap }, mk: { value: ground.mask.texture }, gridA: ground.grid }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vG;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=uv;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vG; uniform sampler2D dC,dN,mk; uniform float gridA; ${NZ.replace(/\bh\(/g, 'gh(').replace(/\bn\(/g, 'gn(').replace(/\bfb\(/g, 'gfb(')}\nfloat gW,gE; vec2 gT;`)
@@ -355,14 +372,20 @@
           vec3 g1=texture2D(map,gT*2.6).rgb, g2=texture2D(map,gT*.73+.31).rgb, dd=texture2D(dC,gT*2.9).rgb; float big=gfb(gT*2.1+3.); vec3 gr=mix(g1,g1*g2*6.5,.38)*mix(vec3(.60,.84,.52),vec3(.98,1.0,.62),big); gr*=mix(.55,1.,smoothstep(-.02,.16,gE)); dd*=mix(.70,1.12,smoothstep(.02,-.34,gE)); diffuseColor.rgb*=mix(gr,dd,gW);
           vec2 cell=abs(fract(vG*vec2(${TB.cols}.,${TB.rows}.))-.5); float ln=smoothstep(.455,.49,max(cell.x,cell.y)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.95,.62),ln*(1.-gW)*(.045+gridA*.42)*step(.0,dc-.0));`)
         .replace('#include <normal_fragment_maps>', `{ vec3 a=texture2D(normalMap,gT*2.6).xyz*2.-1., b=texture2D(dN,gT*2.9).xyz*2.-1.; vec3 t=mix(a,b,gW); vec2 e=vec2(dFdx(gE),dFdy(gE)); vec3 nn=normalize(vec3(t.xy*1.05,t.z)); normal=normalize((viewMatrix*vec4(nn.x,nn.z,-nn.y,0.)).xyz); }`); };
-    return m;
+    return (groundM = share(m));
   }
+  share(rugMat); share(outsideMat); share(flagMat);
   const mapNow = () => B.map || { path: TK.PATH, castle: TK.CASTLE };
   const dropPath = scene => { const pm = T.texMat('path'), kill = []; scene.traverse(o => { if (o.isMesh && o.material === pm) kill.push(o); }); kill.forEach(o => o.removeFromParent()); };
   const oldBoard = B.build, oldMap = B.setMap; let ready = null;                       // ready = { renderer, scene }, sobald alles steht
-  if (oldMap) B.setMap = function (m) { oldMap.call(this, m); dropPath(B.scene); if (ready) { VIS.refreshPath(ready.renderer); plants(ready.scene); gateFlames(ready.scene); } };
+  if (oldMap) B.setMap = function (m) { oldMap.call(this, m); if (era.nice) dropPath(B.scene); if (ready) dress(B.scene); };
+  const dressed = new WeakSet();
+  function dress(scene) {                                               // Bewuchs, Feuer und Luft für das Mittelalter
+    if (!era.nice) return; VIS.refreshPath(ready.renderer); plants(scene); gateFlames(scene); if (dressed.has(scene)) return; dressed.add(scene);
+    ambience(scene); buildFlames(scene, [...torches.map(([p, k]) => [p, k, 0]), ...flames]); let pt = 0; live.push(dt => { if ((pt -= dt) < 0) { pt = .1; growth.check(); } });
+  }
   B.build = function (scene) {
-    oldBoard.call(this, scene); dropPath(scene);
+    oldBoard.call(this, scene); if (era.nice) dropPath(scene);
     if (B.marker) { B.marker.material.dispose(); B.marker.material = new THREE.MeshBasicMaterial({ color: 0x7dff8a, transparent: true, opacity: .42, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }); }
     if (B.rangeRing) { B.rangeRing.geometry = new THREE.RingGeometry(0, 1, 72, 1); const m = B.rangeRing.material = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false }); m.onBeforeCompile = s => { s.uniforms.t = wind; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vQ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ=position.xy;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vQ; uniform float t;').replace('#include <map_fragment>', 'float r=length(vQ),a=atan(vQ.y,vQ.x); diffuseColor.a=.055+.10*r*r*r+.75*smoothstep(.972,.982,r)*step(.42,fract(a*7.64+t*.35))+.35*smoothstep(.988,.995,r);'); }; }
   };
@@ -412,8 +435,8 @@
     const baseD = this.damage; this.damage = function (e, dmg) { const dead = e.dead; baseD.call(this, e, dmg); e.hitT = .13; if (!dead && e.dead && !e.reached) { VIS.coins(e.pos, Math.max(2, Math.round((e.def.reward || 4) / 2))); VIS.dust(vv.copy(e.pos).setY(e.pos.y + .04), 9, 0xd8cdb8, .04, .2); VIS.sparks(vv, 6, 0xffe2a0, .5, .008); } };
     const baseU = this.update; this.update = function (dt, time, cam) {
       baseU.call(this, dt, time, cam); wind.value = time;
-      for (const s of this.shots) { const kind = s.t.def.projectile; if (!seen.has(s)) { seen.add(s); const h = SH[kind]; if (h) { s.m.geometry = h.geometry; s.m.material = h.material; s.m.castShadow = true; s.m.scale.setScalar(SC * 1.25); } s.kind = kind; s.t.kick = 1; const m = V().subVectors(s.last, s.m.position).normalize(); if (kind === 'ball') { const p = s.m.position.clone().addScaledVector(m, .05); FX.add(p, V(), { color: 0xffc46a, gain: 3, size: .12, life: .09, glow: 1 }); for (let i = 0; i < 7; i++) FX.add(p, m.clone().multiplyScalar(rr(.1, .5)).add(dirR(.08)), { color: 0x9a9084, size: rr(.03, .055), grow: 1.8, life: rr(.5, 1.1), drag: 3.4, alpha: .55 }); boom.position.copy(p); boom.intensity = 2.2; } else if (kind === 'ice') FX.add(s.m.position, V(), { color: 0x8fe2ff, gain: 2, size: .11, life: .14, glow: 1 }); }
-        s.tr = (s.tr || 0) + dt; if (s.tr > .018) { s.tr = 0; if (kind === 'ball') FX.add(s.m.position, dirR(.03), { color: 0x6b645c, size: .022, grow: 1.4, life: .42, alpha: .45 }); else if (kind === 'ice') FX.add(s.m.position, dirR(.05), { color: 0x9fe8ff, gain: 1.6, size: .014, life: .35, glow: 1 }); else if (kind === 'arrow') FX.add(s.m.position, V(), { color: 0xffffff, size: .007, life: .12, alpha: .5 }); } known.set(s, 1); }
+      for (const s of this.shots) { const kind = s.t.def.projectile, tone = era.nice ? 0 : s.t.def.shot; if (!seen.has(s)) { seen.add(s); const h = era.nice && SH[kind]; if (h) { s.m.geometry = h.geometry; s.m.material = h.material; s.m.castShadow = true; s.m.scale.setScalar(SC * 1.25); } s.kind = kind; s.t.kick = 1; const m = V().subVectors(s.last, s.m.position).normalize(); if (kind === 'ball') { const p = s.m.position.clone().addScaledVector(m, .05); FX.add(p, V(), { color: 0xffc46a, gain: 3, size: .12, life: .09, glow: 1 }); for (let i = 0; i < 7; i++) FX.add(p, m.clone().multiplyScalar(rr(.1, .5)).add(dirR(.08)), { color: 0x9a9084, size: rr(.03, .055), grow: 1.8, life: rr(.5, 1.1), drag: 3.4, alpha: .55 }); boom.position.copy(p); boom.intensity = 2.2; } else if (kind === 'ice') FX.add(s.m.position, V(), { color: 0x8fe2ff, gain: 2, size: .11, life: .14, glow: 1 }); }
+        s.tr = (s.tr || 0) + dt; if (s.tr > .018) { s.tr = 0; if (tone && s.t.def.glow) FX.add(s.m.position, V(), { color: tone, gain: 2.2, size: kind === 'ball' ? .040 : .020, life: .22, glow: 1 }); else if (kind === 'ball') FX.add(s.m.position, dirR(.03), { color: 0x6b645c, size: .022, grow: 1.4, life: .42, alpha: .45 }); else if (kind === 'ice') FX.add(s.m.position, dirR(.05), { color: 0x9fe8ff, gain: 1.6, size: .014, life: .35, glow: 1 }); else if (kind === 'arrow') FX.add(s.m.position, V(), { color: 0xffffff, size: .007, life: .12, alpha: .5 }); } known.set(s, 1); }
       const now = new Set(this.shots); for (const s of prev) if (!now.has(s)) { const p = s.last; if (s.kind === 'ball') VIS.explosion(vv.copy(p)); else if (s.kind === 'ice') VIS.frostburst(vv.copy(p)); else VIS.sparks(vv.copy(p), 5, 0xffe9b0, .4, .007); } prev = [...this.shots];
       for (const t of this.towers) { const b = t.mesh.userData.base || SC; if (t.born !== undefined && t.born < 1) { t.born = Math.min(1, t.born + dt * 2.6); const x = t.born, k = 1 + Math.sin(x * PI * 2.2) * .22 * (1 - x); t.mesh.scale.set(b * (2 - k) * (.6 + .4 * x), b * k * Math.min(1, x * 2.4), b * (2 - k) * (.6 + .4 * x)); if (x === 1) t.mesh.scale.setScalar(b); } if (t.head && t.kick !== undefined) { t.kick = Math.max(0, t.kick - dt * 4); if (t.def.projectile === 'ball') { const a = t.head.rotation.y, z = -t.kick * t.kick * .016; t.head.position.x = Math.sin(a) * z; t.head.position.z = Math.cos(a) * z; } } if (t.mesh.userData.spin && t.head) { t.head.userData.y0 ??= t.head.position.y; t.head.position.y = t.head.userData.y0 + Math.sin(time * 2 + t.c) * .004; if (rnd() < dt * 1.6) FX.add(vv.set(t.pos.x + rr(-.03, .03), t.pos.y + rr(.10, .19), t.pos.z + rr(-.03, .03)), V(0, .03, 0), { color: 0xbdf2ff, gain: 1.5, size: .010, life: 1, glow: 1 }); } }
       for (const e of this.enemies) { if (e.hitT > 0) e.hitT -= dt; e.mesh.userData.tint = e.hitT > 0 ? [2.6, 1.9, 1.6] : e.slowT > 0 ? [.45, .85, 1.55] : null; if (e.slowT > 0 && rnd() < dt * 7) FX.add(vv.set(e.pos.x + rr(-.02, .02), e.pos.y + rr(.02, .1), e.pos.z + rr(-.02, .02)), V(0, .04, 0), { color: 0xa8ecff, gain: 1.5, size: .009, life: .5, glow: 1 }); if (dt > 0 && rnd() < dt * 2.2 * (e.def.speed / .26)) FX.add(vv.set(e.pos.x, B.top + .006, e.pos.z), V(rr(-.03, .03), .03, rr(-.03, .03)), { color: 0xa88d66, size: .016, grow: 1.6, life: .55, alpha: .35 }); e.fg.material.color.setHSL(.33 * e.hp / e.maxHp, .85, .52); }
@@ -437,24 +460,36 @@
   }
 
   /* ───────────── Startpunkt: buildVR bekommt Renderer, Szene und Zustand ───────────── */
+  const LOOK = { null: .92, gegenwart: .92, zukunft: 1.2 };           // Belichtung je Raum
   const oldVR = TK.buildVR;
   TK.buildVR = function (o) {
-    const { renderer, scene, state, camera } = o; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; bakeAll(renderer); VIS.refreshPath(renderer); scene.fog = null; scene.background = new THREE.Color(0x0d0805);
-    { const e = new THREE.Scene(), b = (w, h, d, x, y, z, c, k) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.BackSide })); if (k > 1) m.material.side = THREE.FrontSide; m.position.set(x, y, z); e.add(m); }; b(14, 5, 11, 0, 1.5, 0, 0x4a2c18, .55); b(14, .1, 11, 0, -.9, 0, 0x2a170c, .99); for (let i = 0; i < 12; i++) { const a = i / 12 * PI * 2; b(.22, .30, .22, Math.cos(a) * 1.2, 2.2, Math.sin(a) * .8, 0xffc070, 26); } b(.5, 1.2, 1.4, 6.6, .2, -3.3, 0xff7a28, 14); b(.1, 1.3, 1.6, -6.9, .9, 0, 0x7a70c0, 2.4); b(.1, 1.3, 1.6, 6.9, .9, 0, 0x9a70a8, 2.4); scene.environment = new THREE.PMREMGenerator(renderer).fromScene(e, .02).texture; }
-    const envM = new Set(); scene.traverse(m => { const l = Array.isArray(m.material) ? m.material : m.material ? [m.material] : []; for (const x of l) if (x.isMeshStandardMaterial) envM.add(x); }); for (const x of [paintMat, ...envM]) x.envMapIntensity = x === paintMat ? 1.1 : .75;
-    plants(scene); ambience(scene); buildFlames(scene, [...torches.map(([p, k]) => [p, k, 0]), ...flames]); gateFlames(scene); ready = { renderer, scene }; let pt = 0; live.push(dt => { if ((pt -= dt) < 0) { pt = .1; growth.check(); } });
-    const vr = oldVR.call(this, o); if (o.player && o.player.armScene) o.player.armScene.environment = scene.environment;
-    scene.traverse(m => { if (m.isMesh && m.material && m.material.isMeshBasicMaterial) m.material.toneMapped = false; });
+    const { renderer, scene, state, camera } = o; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; bakeAll(renderer);
+    ready = { renderer, scene }; if (B.pathPts) dress(scene);
+    // Spiegelungen: für das Mittelalter Kerzen und Kamin, sonst Licht in den Farben des Raums
+    const envs = {}, envFor = id => envs[id] ??= flat(renderer, () => { const e = new THREE.Scene(), b = (w, h, d, x, y, z, c, k) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.BackSide })); if (k > 1) m.material.side = THREE.FrontSide; m.position.set(x, y, z); e.add(m); }; 
+      if (id === 'mittelalter') { b(14, 5, 11, 0, 1.5, 0, 0x4a2c18, .55); b(14, .1, 11, 0, -.9, 0, 0x2a170c, .99); for (let i = 0; i < 12; i++) { const a = i / 12 * PI * 2; b(.22, .30, .22, Math.cos(a) * 1.2, 2.2, Math.sin(a) * .8, 0xffc070, 26); } b(.5, 1.2, 1.4, 6.6, .2, -3.3, 0xff7a28, 14); b(.1, 1.3, 1.6, -6.9, .9, 0, 0x7a70c0, 2.4); b(.1, 1.3, 1.6, 6.9, .9, 0, 0x9a70a8, 2.4); }
+      else { const L = TK.theme.light; b(14, 5, 11, 0, 1.5, 0, L.sky, .42); b(14, .1, 11, 0, -.9, 0, L.ground, .8); for (const x of [-3.2, 0, 3.2]) b(1.6, .1, 3.4, x, 3.4, 0, L.lamp, 7); for (const x of [-6.9, 6.9]) b(.1, 1.3, 1.6, x, .9, 0, L.window, 5); }
+      const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(e, .02).texture; g.dispose(); return t; });
+    // beim ersten Bild eines neuen Raums: Spiegelung, Belichtung und Schilder einstellen
+    function settleRoom() {
+      era.fresh = false; scene.environment = envFor(era.id); if (o.player && o.player.armScene) o.player.armScene.environment = scene.environment;
+      renderer.toneMappingExposure = era.nice ? 1.12 : LOOK[era.id] || 1.3; if (scene.fog) { scene.fog.near = era.nice ? 90 : 14; scene.fog.far = era.nice ? 200 : 26; }
+      scene.traverse(m => { for (const x of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) { if (x.isMeshStandardMaterial) x.envMapIntensity = x === paintMat ? 1.1 : .75; else if (x.isMeshBasicMaterial && x.toneMapped) { x.toneMapped = false; x.needsUpdate = true; } } });
+      last = null; thin();
+    }
+    const vr = oldVR.call(this, o);
     // Burg qualmt und brennt, wenn sie viele Treffer hat
     let last = null, max = CFG.game.castleHP, smoke = 0;
-    live.push((dt, t) => { const c = B.castle.position; if (state.hp !== last) { if (last !== null && state.hp < last) { VIS.explosion(vv.set(c.x - .12, c.y + .10, c.z)); VIS.dust(vv, 14, 0xb8a88e, .05, .3); } last = state.hp; } const d = 1 - state.hp / max; if (d > .3 && (smoke -= dt) < 0) { smoke = mix(.22, .05, d); const a = rnd() < .5 ? 1 : -1; vv.set(c.x + rr(-.08, .10), c.y + .20, c.z + a * rr(.06, .20)); FX.add(vv, V(rr(-.02, .04), rr(.10, .18), rr(-.02, .02)), { color: 0x38322d, size: .05, grow: 2.2, life: rr(1.2, 2.2), alpha: .5 }); if (d > .6) FX.add(vv, V(0, .12, 0), { color: 0xff7a22, gain: 2, size: .05, life: .35, glow: 1 }); } if (rnd() < dt * 2.4) FX.add(vv.set(c.x + .055 * SC, c.y + .47 * SC, c.z - .02), V(rr(.01, .03), .06, .01), { color: 0xcfc4b6, size: .018, grow: 2.6, life: 2, alpha: .16 }); if (rnd() < dt * 6 && VIS.fire) FX.add(vv.set(VIS.fire.position.x + .55, .5, VIS.fire.position.z + rr(-.3, .3)), V(rr(-.1, .05), rr(.35, .8), rr(-.08, .08)), { color: 0xff8a30, gain: 2.5, size: .014, life: rr(.5, 1.2), glow: 1 }); });
+    core.push((dt, t) => { if (!B.castle || state.level === null) return; const c = B.castle.position; if (state.hp !== last) { if (last !== null && state.hp < last) { VIS.explosion(vv.set(c.x - .12, c.y + .10, c.z)); VIS.dust(vv, 14, 0xb8a88e, .05, .3); } last = state.hp; } const d = 1 - state.hp / max; if (d > .3 && (smoke -= dt) < 0) { smoke = mix(.22, .05, d); const a = rnd() < .5 ? 1 : -1; vv.set(c.x + rr(-.08, .10), c.y + .20, c.z + a * rr(.06, .20)); FX.add(vv, V(rr(-.02, .04), rr(.10, .18), rr(-.02, .02)), { color: 0x38322d, size: .05, grow: 2.2, life: rr(1.2, 2.2), alpha: .5 }); if (d > .6) FX.add(vv, V(0, .12, 0), { color: 0xff7a22, gain: 2, size: .05, life: .35, glow: 1 }); } if (era.nice && rnd() < dt * 2.4) FX.add(vv.set(c.x + .055 * SC, c.y + .47 * SC, c.z - .02), V(rr(.01, .03), .06, .01), { color: 0xcfc4b6, size: .018, grow: 2.6, life: 2, alpha: .16 }); if (rnd() < dt * 6 && VIS.fire) FX.add(vv.set(VIS.fire.position.x + .55, .5, VIS.fire.position.z + rr(-.3, .3)), V(rr(-.1, .05), rr(.35, .8), rr(-.08, .08)), { color: 0xff8a30, gain: 2.5, size: .014, life: rr(.5, 1.2), glow: 1 }); });
     // Uhr: läuft auch im Menü und in der Pause weiter
     const clock = new THREE.Clock(), cm = new THREE.Matrix4(), cq = new THREE.Quaternion(), ax = V(1, .3, 0).normalize(), oldR = renderer.render; let t = 0, frame = -1;
-    renderer.render = function (s, cam) { if (s === scene) { const dt = Math.min(.05, clock.getDelta()); t += dt; wind.value = t; tick(dt); } return oldR.call(this, s, cam); };
-    function tick(dt) { for (const f of live) f(dt, t); FX.step(dt * (state.mode === 'play' ? state.speed || 1 : 1)); boom.intensity *= Math.exp(-dt * 13); if (VIS.fire) VIS.fire.intensity = 26 + Math.sin(t * 11) * 2.4 + Math.sin(t * 17.3) * 2 + Math.sin(t * 5.1) * 2.4; if (VIS.spot) VIS.spot.intensity = 25 + Math.sin(t * 7.3) * .4 + Math.sin(t * 12.1) * .3; const h = state.mouseCarry || (B.marker && B.marker.visible) || (state.held && TK.TOWERS[state.held]) ? 1 : 0; ground.grid.value += (h - ground.grid.value) * Math.min(1, dt * 7);
-      let n = 0; for (let i = coins.length - 1; i >= 0; i--) { const q = coins[i]; if ((q.t -= dt) <= 0) { coins.splice(i, 1); continue; } q.v.y -= 3.1 * dt; q.p.addScaledVector(q.v, dt); if (q.p.y < B.top + .01) { q.p.y = B.top + .01; q.v.y = Math.abs(q.v.y) * .42; q.v.x *= .6; q.v.z *= .6; } q.a += q.w * dt; } for (const q of coins) { const s = Math.min(1, q.t * 4); coinM.setMatrixAt(n++, cm.compose(q.p, cq.setFromAxisAngle(ax, q.a), vv.set(s, s, s))); } if (coinM) { coinM.count = n; coinM.instanceMatrix.needsUpdate = true; } perf(dt); }
+    renderer.render = function (s, cam) { if (s === scene) { if (era.fresh) settleRoom(); const dt = Math.min(.05, clock.getDelta()); t += dt; wind.value = t; tick(dt); } return oldR.call(this, s, cam); };
+    function tick(dt) { for (const f of core) f(dt, t); for (const f of live) f(dt, t); FX.step(dt * (state.mode === 'play' ? state.speed || 1 : 1)); boom.intensity *= Math.exp(-dt * 13); if (VIS.fire) VIS.fire.intensity = 26 + Math.sin(t * 11) * 2.4 + Math.sin(t * 17.3) * 2 + Math.sin(t * 5.1) * 2.4; if (VIS.spot && era.nice) VIS.spot.intensity = 25 + Math.sin(t * 7.3) * .4 + Math.sin(t * 12.1) * .3; const h = state.mouseCarry || (B.marker && B.marker.visible) || (state.held && TK.TOWERS[state.held]) ? 1 : 0; ground.grid.value += (h - ground.grid.value) * Math.min(1, dt * 7);
+      let n = 0; for (let i = coins.length - 1; i >= 0; i--) { const q = coins[i]; if ((q.t -= dt) <= 0) { coins.splice(i, 1); continue; } q.v.y -= 3.1 * dt; q.p.addScaledVector(q.v, dt); if (q.p.y < B.top + .01) { q.p.y = B.top + .01; q.v.y = Math.abs(q.v.y) * .42; q.v.x *= .6; q.v.z *= .6; } q.a += q.w * dt; } if (coinM) for (const q of coins) { const s = Math.min(1, q.t * 4); coinM.setMatrixAt(n++, cm.compose(q.p, cq.setFromAxisAngle(ax, q.a), vv.set(s, s, s))); } if (coinM) { coinM.count = n; coinM.instanceMatrix.needsUpdate = true; } perf(dt); }
     // Leistung: wird es in der Brille zu langsam, fallen zuerst unauffällige Dinge weg
-    let pn = 0, ps = 0; function perf(dt) { if (!vr.active || dt <= 0) return; pn++; if ((ps += dt) < 4) return; const fps = pn / ps; pn = ps = 0; if (fps > 62 || VIS.quality <= .4) return; VIS.quality -= .3; if (VIS.quality > .5) { for (const l of scene.children) if (l === VIS.shelfLight) l.visible = false; } else if (VIS.spot) { VIS.spot.shadow.autoUpdate = false; live.push(() => { VIS.spot.shadow.needsUpdate = (frame = (frame + 1) % 3) === 0; }); } }
+    let pn = 0, ps = 0; function perf(dt) { if (!vr.active || dt <= 0) return; pn++; if ((ps += dt) < 4) return; const fps = pn / ps; pn = ps = 0; if (fps > 62 || VIS.quality <= .4) return; VIS.quality -= .3; thin(); }
+    function thin() { if (VIS.shelfLight && VIS.quality < .9) VIS.shelfLight.visible = false; if (VIS.spot && VIS.quality < .5) VIS.spot.shadow.autoUpdate = false; }
+    core.push(() => { if (VIS.spot && !VIS.spot.shadow.autoUpdate) VIS.spot.shadow.needsUpdate = (frame = (frame + 1) % 3) === 0; });
     return vr;
   };
 

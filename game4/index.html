@@ -46,7 +46,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1a110b;color:var(--pa
 #flash{inset:0;background:radial-gradient(transparent 50%,#c2412f99);opacity:0}
 #flash.on{animation:fl .5s}@keyframes fl{0%{opacity:1}100%{opacity:0}}
 #overlay{position:fixed;inset:0;display:grid;place-items:end center;background:linear-gradient(#0000 50%,#000a);padding:16px}
-#overlay[hidden],.panel[hidden]{display:none}
+#stats[hidden],#overlay[hidden],.panel[hidden]{display:none}
 .panel{background:var(--parch);color:var(--ink);border:4px solid var(--wood);box-shadow:inset 0 0 0 4px #d6c49a,0 10px 0 #0009;
   padding:26px 30px;max-width:560px;width:100%;max-height:92vh;overflow:auto}
 .panel h1{font-size:48px;line-height:1.05;margin:0 0 6px;color:var(--wood)}
@@ -85,8 +85,8 @@ button:hover{background:#6c4629}button:focus-visible{outline:3px solid var(--gol
 <div id="overlay">
   <div class="panel" data-panel="title">
     <h1>TableKnights</h1>
-    <p>Kleine Ritter marschieren über den Spieltisch zu deiner Burg. Kauf am Regal Türme und halte sie auf. Karten, Einstellungen und die Steuerung findest du in der Hütte.</p>
-    <div class="btns"><button data-play>Hütte betreten</button><button data-vr hidden>In VR spielen</button></div>
+    <p>Verteidige deine Burg auf dem Spieltisch, vom Mittelalter bis in die Zukunft. In der Eingangshalle wählst du Level und Schwierigkeit.</p>
+    <div class="btns"><button data-play>Spielen</button><button data-vr hidden>In VR spielen</button></div>
     <p id="vrnote" hidden></p>
     <div id="dragnote" hidden>Die Maus kann hier nicht eingefangen werden: Schau dich mit gedrückter linker Maustaste um, ein kurzer Klick benutzt. Pfeiltasten drehen ebenfalls.</div>
   </div>
@@ -121,30 +121,39 @@ TK.CFG = {
             rail: 0.24, tray: { x: 1.15, w: 1.3, d: 0.46 } },                          // Breite der Holzbande
   shelf:  { x: 0, w: 2.5, h: 2.7, d: 0.5 },        // Regal an der Rückwand
   player: { eye: 1.65, crouchEye: 1.2, radius: 0.32,
-            speed: 3.0, sprint: 5.0, reach: 7.5, sens: 0.0022 },
+            speed: 3.0, sprint: 5.0, reach: 9.5, sens: 0.0022 },
   game:   { startGold: 160, castleHP: 20, sellFactor: 0.7 },
 };
 
 // Türme, Ritter und Burg sind für 20-cm-Felder gebaut und werden auf das Raster verkleinert
 TK.SCALE = TK.CFG.table.cell / 0.2;
 
-// Karten: fester Weg der Ritter über den Tisch (Rasterkoordinaten [Spalte, Zeile], mit
-// geraden Linien verbunden) und Burg-Grundfläche. Der Weg endet links vor der Burgmitte.
-// goldMul = Belohnung pro Ritter, startGold = Gold am Anfang.
-TK.MAPS = [
-  { id: 'wald', name: 'Waldweg', level: 'Mittel', goldMul: 1, startGold: 160,
+// Level: jedes Level ist ein Zeitalter mit eigenem Raum (Aussehen in eras.js, Türme in towers.js).
+// path = Weg der Gegner über den Tisch (Rasterkoordinaten [Spalte, Zeile], mit geraden Linien
+// verbunden), castle = Grundfläche der Burg. Der Weg endet links vor der Burgmitte.
+TK.LEVELS = [
+  { id: 'mittelalter', name: 'Mittelalter', era: 'mittelalter',
     path: [[0, 2], [8, 2], [8, 9], [3, 9], [3, 16], [13, 16], [13, 3], [19, 3], [19, 15], [24, 15], [24, 9], [27, 9]],
     castle: { c0: 28, r0: 6, c1: 31, r1: 12 } },
-  { id: 'schlange', name: 'Schlangenpass', level: 'Leicht', goldMul: 1.15, startGold: 220,
+  { id: 'gegenwart', name: 'Gegenwart', era: 'gegenwart',
     path: [[0, 9], [3, 9], [3, 2], [7, 2], [7, 16], [11, 16], [11, 2], [15, 2], [15, 16], [19, 16], [19, 2], [23, 2], [23, 9], [27, 9]],
     castle: { c0: 28, r0: 6, c1: 31, r1: 12 } },
-  { id: 'strasse', name: 'Königsstraße', level: 'Schwer', goldMul: 1.3, startGold: 220,
-    path: [[0, 4], [12, 4], [12, 13], [22, 13], [22, 9], [27, 9]],
+  { id: 'zukunft', name: 'Zukunft', era: 'zukunft',
+    path: [[0, 16], [10, 16], [10, 11], [4, 11], [4, 3], [15, 3], [15, 14], [21, 14], [21, 4], [25, 4], [25, 9], [27, 9]],
     castle: { c0: 28, r0: 6, c1: 31, r1: 12 } },
 ];
 
+// Schwierigkeitsstufen, die nächste wird frei, wenn alle Wellen der vorigen geschafft sind.
+// hp = Lebenspunkte der Gegner, gold = Belohnung, startGold = Gold am Anfang
+TK.WAVES = 50;
+TK.DIFFS = [
+  { name: 'Leicht', hp: 0.7, gold: 1.15, startGold: 220 },
+  { name: 'Mittel', hp: 1.0, gold: 1.0,  startGold: 180 },
+  { name: 'Schwer', hp: 1.3, gold: 0.95, startGold: 160 },
+];
+
 // Turmplätze: so viele Türme dürfen auf dem Tisch stehen, weitere kosten Gold
-TK.SLOTS = { start: 4, max: 24, cost: n => 40 + (n - 4) * 20 };   // n = aktuelle Plätze
+TK.SLOTS = { start: 4, max: 60, cost: n => 40 + (n - 4) * 15 };   // n = aktuelle Plätze
 // Ablage am Tischrand für gekaufte, noch nicht aufgestellte Türme
 TK.BENCH = { n: 9, x: -1.35, step: 0.2 };
 
@@ -173,18 +182,19 @@ TK.ENEMIES = {
 };
 
 // Wellen-Generator: liefert die Liste der Gegner einer Welle
-TK.makeWave = function (n) {
+TK.makeWave = function (n, diff) {
   const list = [];
-  const count = 5 + n * 2;
-  const hpMul = Math.pow(1.17, n - 1);
+  const count = 5 + Math.round(n * 0.7);
+  const hpMul = diff.hp * TK.hpCurve(n);
   for (let i = 0; i < count; i++) {
     let type = 'knight';
     if (n >= 2 && i % 4 === 3) type = 'scout';
     if (n >= 3 && i % 6 === 5) type = 'heavy';
-    list.push({ type, hpMul, delay: type === 'scout' ? 0.6 : 1.1 });
+    list.push({ type, hpMul, delay: Math.max(0.55, (type === 'scout' ? 0.6 : 1.1) - n * 0.01) });
   }
   return list;
 };
+TK.hpCurve = n => 1 + (n - 1) * 0.18 + (n - 1) * (n - 1) * 0.0015;
 
 </script>
 <script>
@@ -292,6 +302,42 @@ TK.makeWave = function (n) {
   T.roofRed  = make(16, (g, s) => { noise(g, s, 0x8e2f24, 0.2); g.fillStyle = shade(0x8e2f24, 0.65); for (let y = 3; y < s; y += 4) g.fillRect(0, y, s, 1); });
   T.roofBlue = make(16, (g, s) => { noise(g, s, 0x3d5f8f, 0.2); g.fillStyle = shade(0x3d5f8f, 0.65); for (let y = 3; y < s; y += 4) g.fillRect(0, y, s, 1); });
 
+  // ---- Gegenwart ----
+  const lines = (g, s, base, f, step) => { g.fillStyle = shade(base, f); for (let i = 0; i < s; i += step) { g.fillRect(i, 0, 1, s); g.fillRect(0, i, s, 1); } };
+  T.plaster = make(32, (g, s) => noise(g, s, 0xc9c6bd, 0.05));
+  T.tiles   = make(32, (g, s) => { noise(g, s, 0x8b9096, 0.06); lines(g, s, 0x8b9096, 0.7, 16); });
+  T.steel   = make(32, (g, s) => { noise(g, s, 0x5a6068, 0.07); g.fillStyle = shade(0x5a6068, 0.75); g.fillRect(0, 0, s, 1); g.fillRect(0, 0, 1, s); });
+  T.darkmetal = make(32, (g, s) => noise(g, s, 0x3a3f46, 0.09));
+  T.camo    = make(32, (g, s) => { noise(g, s, 0x5f6b45, 0.08); for (let i = 0; i < 14; i++) { g.fillStyle = shade([0x3f4a30, 0x7d7a55, 0x4b4433][i % 3], 0.9 + rnd() * 0.2); g.fillRect(Math.floor(rnd() * 28), Math.floor(rnd() * 28), 4 + rnd() * 6, 3 + rnd() * 3); } });
+  T.sandbag = make(16, (g, s) => { noise(g, s, 0xb39a6b, 0.12); g.fillStyle = shade(0xb39a6b, 0.65); for (let y = 3; y < s; y += 4) { g.fillRect(0, y, s, 1); g.fillRect((y * 5) % s, y - 3, 1, 3); } });
+  T.lawn    = make(32, (g, s) => { noise(g, s, 0x6d8b4a, 0.12); lines(g, s, 0x6d8b4a, 0.8, 32); });
+  T.asphalt = make(32, (g, s) => { noise(g, s, 0x4a4c50, 0.14); });
+  T.city = make(32, (g, s) => {
+    for (let y = 0; y < s; y++) { g.fillStyle = shade(0x9cc4e4, 1 - y / s * 0.15); g.fillRect(0, y, s, 1); }
+    for (let i = 0; i < 9; i++) {
+      const x = i * 4 - 1, h = 8 + Math.floor(rnd() * 16), c = [0x6b7480, 0x7d6f66, 0x566270][i % 3];
+      g.fillStyle = shade(c, 1); g.fillRect(x, s - h, 4, h);
+      g.fillStyle = '#ffe9a0'; for (let y = s - h + 1; y < s; y += 2) if (rnd() < 0.6) g.fillRect(x + 1 + Math.floor(rnd() * 2), y, 1, 1);
+    }
+  });
+  // ---- Zukunft ----
+  T.hull = make(32, (g, s) => {
+    noise(g, s, 0x56607a, 0.05); lines(g, s, 0x56607a, 0.6, 16);
+    g.fillStyle = shade(0x56607a, 1.3); for (const x of [2, 13, 18, 29]) for (const y of [2, 13, 18, 29]) g.fillRect(x, y, 1, 1);
+    g.fillStyle = '#4fe0ff'; g.fillRect(18, 7, 11, 1);
+  });
+  T.deck  = make(32, (g, s) => { noise(g, s, 0x2c3344, 0.08); lines(g, s, 0x2c3344, 0.6, 8); });
+  T.white = make(32, (g, s) => { noise(g, s, 0xc6cede, 0.03); lines(g, s, 0xc6cede, 0.8, 32); });
+  T.holo  = make(32, (g, s) => { noise(g, s, 0x17324a, 0.06); g.fillStyle = '#2b7fa6'; g.fillRect(0, 0, s, 1); g.fillRect(0, 0, 1, s); });
+  T.energy = make(32, (g, s) => { noise(g, s, 0x6a4fa8, 0.12); g.fillStyle = '#b79bff'; g.fillRect(4, 15, 24, 2); g.fillRect(15, 4, 2, 24); });
+  T.space = make(32, (g, s) => {
+    g.fillStyle = '#070a18'; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 40; i++) { g.fillStyle = ['#fff', '#9fd0ff', '#ffe0b0'][i % 3]; g.fillRect(Math.floor(rnd() * s), Math.floor(rnd() * s), 1, 1); }
+    for (let y = -6; y <= 6; y++) { const w = Math.floor(Math.sqrt(36 - y * y)); g.fillStyle = shade(0xc9764a, 0.8 + (y + 6) * 0.03 + rnd() * 0.1); g.fillRect(20 - w, 12 + y, w * 2, 1); }
+  });
+  // ---- Eingangshalle ----
+  T.carpet = make(16, (g, s) => { noise(g, s, 0x7a2430, 0.12); });
+
   // Haut und Ärmel für die Spielerarme
   T.skin   = make(16, (g, s) => noise(g, s, 0xd8a47f, 0.07));
   T.sleeve = make(16, (g, s) => {
@@ -355,10 +401,13 @@ TK.makeWave = function (n) {
   const cache = {};
   T.mat = function (key, opts) {
     if (cache[key]) return cache[key];
-    return (cache[key] = new THREE.MeshLambertMaterial(opts));
+    cache[key] = new THREE.MeshLambertMaterial(opts); cache[key].userData.shared = true;
+    return cache[key];
   };
   T.color = hex => T.mat('c' + hex, { color: hex });
-  T.texMat = (name, tint = 0xffffff) => T.mat('t' + name + tint, { map: T[name], color: tint });
+  // jedes Zeitalter darf Texturen austauschen (TK.theme.tex, siehe eras.js)
+  T.real = name => (TK.theme && TK.theme.tex && TK.theme.tex[name]) || name;
+  T.texMat = (name0, tint = 0xffffff, name = T.real(name0)) => T.mat('t' + name + tint, { map: T[name], color: tint });
 })();
 
 </script>
@@ -371,6 +420,7 @@ TK.makeWave = function (n) {
 // =====================================================================
 (function () {
   const colorMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  colorMat.userData.shared = true;
   const isPlain = m => m.isMeshLambertMaterial && !m.map && !m.transparent && m.emissive.getHex() === 0 && !m.vertexColors;
 
   TK.bake = function (root, skip = []) {
@@ -447,10 +497,22 @@ TK.makeWave = function (n) {
   };
 })();
 
+// Raum abbauen und Grafikspeicher freigeben (gemeinsam benutzte Materialien bleiben)
+TK.disposeRoom = function (root) {
+  root.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.isInstancedMesh) o.dispose();
+    if (o.shadow && o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; }
+    const m = o.material;
+    if (m && !m.userData.shared) { if (m.map) m.map.dispose(); m.dispose(); }
+  });
+  root.removeFromParent();
+};
+
 </script>
 <script>
 // =====================================================================
-//  Einstellungen und Bestwerte, im Browser gespeichert.
+//  Einstellungen, Fortschritt und Spielstände, im Browser gespeichert.
 //  Verstellt werden sie über die Gegenstände in der Schublade.
 // =====================================================================
 (function () {
@@ -458,7 +520,7 @@ TK.makeWave = function (n) {
   let data = {};
   try { data = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* ohne Speicher weiter */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* egal */ } };
-  data.best = data.best || {}; data.set = data.set || {};
+  data.done = data.done || {}; data.runs = data.runs || {}; data.set = data.set || {};
 
   const DEF = {
     turnMode: { name: 'Drehen', model: 'top', values: [['sanft', 1], ['in Stufen', 0]], std: 0 },
@@ -474,8 +536,11 @@ TK.makeWave = function (n) {
     label: k => DEF[k].values[idx(k)][0],
     factor: k => DEF[k].values[idx(k)][1],
     next(k) { data.set[k] = (idx(k) + 1) % DEF[k].values.length; save(); },
-    best: id => data.best[id] || 0,
-    setBest(id, n) { if (n > (data.best[id] || 0)) { data.best[id] = n; save(); } },
+    // done = Zahl der geschafften Schwierigkeitsstufen je Level, runs = angefangene Spiele
+    done: id => data.done[id] || 0,
+    finish(id, diff) { data.done[id] = Math.max(data.done[id] || 0, diff + 1); save(); },
+    run: (id, diff) => data.runs[id + ':' + diff] || null,
+    setRun(id, diff, run) { if (run) data.runs[id + ':' + diff] = run; else delete data.runs[id + ':' + diff]; save(); },
   };
 })();
 
@@ -520,64 +585,14 @@ TK.makeWave = function (n) {
   const C = TK.tex.color, TM = TK.tex.texMat;
 
   // ------------------------------------------------------------------
-  //  Türme (Größe ca. 1 Rasterfeld = 0.2 m Grundfläche)
-  //  Jeder Turm hat ein "head"-Objekt, das sich zum Ziel dreht.
+  //  Die Türme aller Zeitalter stehen in towers.js
   // ------------------------------------------------------------------
   TK.models = {};
-
-  TK.models.archer = function () {
-    const g = new THREE.Group(), s = TM('stone'), w = TM('tableWood');
-    TK.box(g, 0.15, 0.03, 0.15, 0, 0, 0, s, 24);
-    TK.box(g, 0.11, 0.17, 0.11, 0, 0.03, 0, s, 24);
-    TK.box(g, 0.15, 0.02, 0.15, 0, 0.2, 0, w, 12);
-    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
-      TK.box(g, 0.025, 0.04, 0.025, x * 0.0625, 0.22, z * 0.0625, w, 12);
-    const roof = TK.box(g, 0.17, 0.02, 0.17, 0, 0.26, 0, TM('roofRed'), 40);
-    TK.box(roof, 0.11, 0.02, 0.11, 0, 0.01, 0, TM('roofRed'), 40).position.y = 0.02;
-    TK.box(g, 0.012, 0.05, 0.012, 0, 0.3, 0, C(0x4a3020));
-    TK.box(g, 0.035, 0.022, 0.003, 0.018, 0.325, 0, C(0xd9c43a));   // Fähnchen
-    const head = new THREE.Group(); head.position.y = 0.22; g.add(head);
-    // kleiner Bogenschütze
-    TK.box(head, 0.03, 0.035, 0.022, 0, 0, 0, C(0x3f6b3a));
-    TK.box(head, 0.022, 0.022, 0.022, 0, 0.035, 0, C(0xd8a47f));
-    TK.box(head, 0.004, 0.05, 0.004, 0, 0.005, 0.02, C(0x6b4a2b));
-    g.userData.head = head;
-    return g;
-  };
-
-  TK.models.cannon = function () {
-    const g = new THREE.Group(), s = TM('stone');
-    TK.box(g, 0.17, 0.04, 0.17, 0, 0, 0, s, 24);
-    TK.box(g, 0.15, 0.08, 0.15, 0, 0.04, 0, s, 24);
-    for (let i = 0; i < 4; i++) {
-      const a = i * Math.PI / 2;
-      TK.box(g, 0.035, 0.03, 0.035, Math.cos(a) * 0.058, 0.12, Math.sin(a) * 0.058, s, 24);
-    }
-    const head = new THREE.Group(); head.position.y = 0.12; g.add(head);
-    TK.box(head, 0.06, 0.03, 0.07, 0, 0, 0, TM('tableWood'), 12);
-    TK.box(head, 0.035, 0.035, 0.11, 0, 0.025, 0.035, C(0x2b2b30));
-    TK.box(head, 0.042, 0.042, 0.015, 0, 0.0215, 0.09, C(0x3a3a40));
-    g.userData.head = head;
-    return g;
-  };
-
-  TK.models.frost = function () {
-    const g = new THREE.Group(), s = TM('stone', 0xc8d8f0);
-    TK.box(g, 0.14, 0.03, 0.14, 0, 0, 0, s, 24);
-    TK.box(g, 0.1, 0.14, 0.1, 0, 0.03, 0, s, 24);
-    TK.box(g, 0.13, 0.02, 0.13, 0, 0.17, 0, TM('roofBlue'), 40);
-    const head = new THREE.Group(); head.position.y = 0.2; g.add(head);
-    const ice = TK.tex.mat('ice', { color: 0x9fe6ff, emissive: 0x2a6f99, transparent: true, opacity: 0.9 });
-    TK.box(head, 0.05, 0.08, 0.05, 0, 0, 0, ice).rotation.y = Math.PI / 4;
-    TK.box(head, 0.03, 0.05, 0.03, 0, 0.08, 0, ice).rotation.y = Math.PI / 4;
-    g.userData.head = head; g.userData.spin = true;
-    return g;
-  };
 
   // ------------------------------------------------------------------
   //  Ritter (ca. 0.13 m hoch)
   // ------------------------------------------------------------------
-  TK.models.knight = function (def) {
+  TK.models.ritter = function (def) {
     const g = new THREE.Group(), u = 0.012;
     const armor = C(def.armor), cloth = C(def.cloth), dark = C(0x2a2a2e);
     const legL = new THREE.Group(), legR = new THREE.Group();
@@ -607,7 +622,7 @@ TK.makeWave = function (n) {
   // ------------------------------------------------------------------
   //  Burg (3 x 5 Felder)
   // ------------------------------------------------------------------
-  TK.models.castle = function (w, d) {
+  TK.models.burg = function (w, d) {
     const g = new THREE.Group(), s = TM('stone');
     const h = 0.22, t = 0.04;
     TK.box(g, w, 0.02, d, 0, 0, 0, s, 24);
@@ -733,6 +748,323 @@ TK.makeWave = function (n) {
 </script>
 <script>
 // =====================================================================
+//  AUSSEHEN DER TÜRME, für alle drei Zeitalter. Hier kann man die Modelle
+//  austauschen, ohne sonst etwas zu ändern. Anleitung: TUERME.md
+//
+//  Jedes Modell ist eine Funktion, die eine THREE.Group zurückgibt:
+//   - Grundfläche höchstens 0.18 x 0.18, Höhe etwa 0.2 bis 0.35
+//   - Boden bei y = 0, Mitte bei x = z = 0
+//   - g.userData.head = Teil, das sich zum Ziel dreht. Es schaut nach +z
+//     und ist ein direktes Kind von g.
+//   - g.userData.spin = true: Kopf dreht sich ständig (statt zu zielen)
+// =====================================================================
+(function () {
+  const C = TK.tex.color, TM = TK.tex.texMat;
+  const glow = (key, color, e) => TK.tex.mat(key, { color, emissive: e });
+  const M = {};
+
+  // ================= MITTELALTER =================
+  M.archer = function () {
+    const g = new THREE.Group(), s = TM('stone'), w = TM('tableWood');
+    TK.box(g, 0.15, 0.03, 0.15, 0, 0, 0, s, 24);
+    TK.box(g, 0.11, 0.17, 0.11, 0, 0.03, 0, s, 24);
+    TK.box(g, 0.15, 0.02, 0.15, 0, 0.2, 0, w, 12);
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
+      TK.box(g, 0.025, 0.04, 0.025, x * 0.0625, 0.22, z * 0.0625, w, 12);
+    const roof = TK.box(g, 0.17, 0.02, 0.17, 0, 0.26, 0, TM('roofRed'), 40);
+    TK.box(roof, 0.11, 0.02, 0.11, 0, 0.01, 0, TM('roofRed'), 40).position.y = 0.02;
+    TK.box(g, 0.012, 0.05, 0.012, 0, 0.3, 0, C(0x4a3020));
+    TK.box(g, 0.035, 0.022, 0.003, 0.018, 0.325, 0, C(0xd9c43a));   // Fähnchen
+    const head = new THREE.Group(); head.position.y = 0.22; g.add(head);
+    // kleiner Bogenschütze
+    TK.box(head, 0.03, 0.035, 0.022, 0, 0, 0, C(0x3f6b3a));
+    TK.box(head, 0.022, 0.022, 0.022, 0, 0.035, 0, C(0xd8a47f));
+    TK.box(head, 0.004, 0.05, 0.004, 0, 0.005, 0.02, C(0x6b4a2b));
+    g.userData.head = head;
+    return g;
+  };
+
+  M.cannon = function () {
+    const g = new THREE.Group(), s = TM('stone');
+    TK.box(g, 0.17, 0.04, 0.17, 0, 0, 0, s, 24);
+    TK.box(g, 0.15, 0.08, 0.15, 0, 0.04, 0, s, 24);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2;
+      TK.box(g, 0.035, 0.03, 0.035, Math.cos(a) * 0.058, 0.12, Math.sin(a) * 0.058, s, 24);
+    }
+    const head = new THREE.Group(); head.position.y = 0.12; g.add(head);
+    TK.box(head, 0.06, 0.03, 0.07, 0, 0, 0, TM('tableWood'), 12);
+    TK.box(head, 0.035, 0.035, 0.11, 0, 0.025, 0.035, C(0x2b2b30));
+    TK.box(head, 0.042, 0.042, 0.015, 0, 0.0215, 0.09, C(0x3a3a40));
+    g.userData.head = head;
+    return g;
+  };
+
+  M.frost = function () {
+    const g = new THREE.Group(), s = TM('stone', 0xc8d8f0);
+    TK.box(g, 0.14, 0.03, 0.14, 0, 0, 0, s, 24);
+    TK.box(g, 0.1, 0.14, 0.1, 0, 0.03, 0, s, 24);
+    TK.box(g, 0.13, 0.02, 0.13, 0, 0.17, 0, TM('roofBlue'), 40);
+    const head = new THREE.Group(); head.position.y = 0.2; g.add(head);
+    const ice = TK.tex.mat('ice', { color: 0x9fe6ff, emissive: 0x2a6f99, transparent: true, opacity: 0.9 });
+    TK.box(head, 0.05, 0.08, 0.05, 0, 0, 0, ice).rotation.y = Math.PI / 4;
+    TK.box(head, 0.03, 0.05, 0.03, 0, 0.08, 0, ice).rotation.y = Math.PI / 4;
+    g.userData.head = head; g.userData.spin = true;
+    return g;
+  };
+
+  const mittelalter = { archer: M.archer, cannon: M.cannon, frost: M.frost };
+
+  // ================= GEGENWART (Platzhalter) =================
+  function sockel(g, h) {                          // Sandsack-Stellung
+    TK.box(g, 0.17, 0.03, 0.17, 0, 0, 0, TM('tiles'), 12);
+    TK.box(g, 0.15, h, 0.15, 0, 0.03, 0, TM('sandbag'), 20);
+  }
+  const gegenwart = {
+    archer() {                                     // MG-Turm
+      const g = new THREE.Group(); sockel(g, 0.05);
+      for (const x of [-1, 1]) for (const z of [-1, 1]) TK.box(g, 0.014, 0.12, 0.014, x * 0.05, 0.08, z * 0.05, C(0x3a3f46));
+      TK.box(g, 0.14, 0.015, 0.14, 0, 0.2, 0, TM('steel'), 12);
+      const head = new THREE.Group(); head.position.y = 0.215; g.add(head);
+      TK.box(head, 0.05, 0.045, 0.06, 0, 0, 0, TM('camo'), 12);
+      for (const x of [-0.012, 0.012]) TK.box(head, 0.01, 0.01, 0.1, x, 0.02, 0.07, C(0x1d1d22));
+      TK.box(head, 0.09, 0.05, 0.008, 0, 0, 0.032, TM('steel'), 12);
+      g.userData.head = head; return g;
+    },
+    cannon() {                                     // Geschütz
+      const g = new THREE.Group(); sockel(g, 0.06);
+      const head = new THREE.Group(); head.position.y = 0.09; g.add(head);
+      TK.box(head, 0.1, 0.05, 0.11, 0, 0, -0.01, TM('camo'), 12);
+      TK.box(head, 0.06, 0.02, 0.06, 0, 0.05, -0.02, TM('camo'), 12);
+      TK.box(head, 0.024, 0.024, 0.13, 0, 0.018, 0.1, C(0x3a3f46)); TK.box(head, 0.034, 0.034, 0.025, 0, 0.013, 0.165, C(0x2b2b30));
+      g.userData.head = head; return g;
+    },
+    frost() {                                      // Kältewerfer
+      const g = new THREE.Group(); sockel(g, 0.04);
+      TK.box(g, 0.07, 0.1, 0.07, -0.03, 0.07, 0, C(0xe6ebf0)); TK.box(g, 0.072, 0.02, 0.072, -0.03, 0.12, 0, C(0x3aa0d8));
+      TK.box(g, 0.03, 0.1, 0.03, 0.04, 0.07, 0, C(0x5a6068));
+      const head = new THREE.Group(); head.position.y = 0.18; g.add(head);
+      TK.box(head, 0.05, 0.04, 0.07, 0, 0, 0, C(0x3aa0d8)); TK.box(head, 0.06, 0.05, 0.02, 0, -0.005, 0.05, C(0xe6ebf0));
+      TK.box(head, 0.04, 0.03, 0.01, 0, 0.005, 0.062, glow('kalt', 0xbff0ff, 0x3a90c0));
+      g.userData.head = head; return g;
+    },
+  };
+
+  // ================= ZUKUNFT (Platzhalter) =================
+  function plattform(g, color, e) {
+    TK.box(g, 0.17, 0.025, 0.17, 0, 0, 0, C(0x2c3344));
+    TK.box(g, 0.175, 0.006, 0.175, 0, 0.025, 0, glow('ring' + color, color, e));
+    TK.box(g, 0.12, 0.03, 0.12, 0, 0.031, 0, TM('white'), 8);
+  }
+  const zukunft = {
+    archer() {                                     // Laserturm
+      const g = new THREE.Group(); plattform(g, 0xff5a6e, 0xb01830);
+      TK.box(g, 0.05, 0.13, 0.05, 0, 0.06, 0, TM('white'), 8);
+      const head = new THREE.Group(); head.position.y = 0.2; g.add(head);
+      TK.box(head, 0.07, 0.05, 0.07, 0, 0, 0, TM('white'), 8);
+      TK.box(head, 0.018, 0.018, 0.12, 0, 0.016, 0.07, C(0x2c3344)); TK.box(head, 0.01, 0.01, 0.02, 0, 0.02, 0.138, glow('rot', 0xff5a6e, 0xd02040));
+      for (const x of [-1, 1]) TK.box(head, 0.008, 0.07, 0.05, x * 0.045, -0.01, 0, C(0x56607a));
+      g.userData.head = head; return g;
+    },
+    cannon() {                                     // Plasmawerfer
+      const g = new THREE.Group(); plattform(g, 0xb79bff, 0x5a30c0);
+      const head = new THREE.Group(); head.position.y = 0.065; g.add(head);
+      TK.box(head, 0.1, 0.06, 0.1, 0, 0, -0.01, C(0x56607a));
+      TK.box(head, 0.05, 0.05, 0.09, 0, 0.02, 0.07, TM('white'), 8); TK.box(head, 0.034, 0.034, 0.01, 0, 0.028, 0.116, glow('plasma', 0xc9a8ff, 0x7a40e0));
+      TK.box(head, 0.045, 0.045, 0.045, 0, 0.06, -0.02, glow('plasma', 0xc9a8ff, 0x7a40e0));
+      g.userData.head = head; return g;
+    },
+    frost() {                                      // Kryofeld
+      const g = new THREE.Group(); plattform(g, 0x4fe0ff, 0x1080a8);
+      TK.box(g, 0.03, 0.1, 0.03, 0, 0.06, 0, TM('white'), 8);
+      const head = new THREE.Group(); head.position.y = 0.2; g.add(head);
+      const k = glow('kryo', 0xa8f4ff, 0x2090c0);
+      TK.box(head, 0.045, 0.045, 0.045, 0, 0, 0, k).rotation.y = Math.PI / 4;
+      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) TK.box(head, 0.02, 0.05, 0.02, x * 0.06, -0.01, z * 0.06, TM('white'), 8);
+      g.userData.head = head; g.userData.spin = true; return g;
+    },
+  };
+
+  // Name, Beschreibung und Schussfarbe je Zeitalter. muzzle = Höhe, aus der geschossen wird.
+  // Kosten, Schaden und Reichweite stehen in config.js (TK.TOWERS) und sind überall gleich.
+  TK.TOWER_SKINS = {
+    mittelalter: {
+      archer: { name: 'Bogenturm', desc: 'Schnelle Pfeile, gut gegen einzelne Ritter.', model: mittelalter.archer, muzzle: 0.24, shot: 0x6b4a2b },
+      cannon: { name: 'Kanonenturm', desc: 'Langsam, trifft aber mehrere Ritter auf einmal.', model: mittelalter.cannon, muzzle: 0.14, shot: 0x1d1d22 },
+      frost:  { name: 'Frostturm', desc: 'Verlangsamt getroffene Ritter.', model: mittelalter.frost, muzzle: 0.24, shot: 0xbff0ff, glow: true },
+    },
+    gegenwart: {
+      archer: { name: 'MG-Turm', desc: 'Schießt schnell, gut gegen einzelne Soldaten.', model: gegenwart.archer, muzzle: 0.24, shot: 0xffd070, glow: true },
+      cannon: { name: 'Geschütz', desc: 'Langsam, trifft aber mehrere Soldaten auf einmal.', model: gegenwart.cannon, muzzle: 0.12, shot: 0x2b2b30 },
+      frost:  { name: 'Kältewerfer', desc: 'Verlangsamt getroffene Soldaten.', model: gegenwart.frost, muzzle: 0.2, shot: 0xbff0ff, glow: true },
+    },
+    zukunft: {
+      archer: { name: 'Laserturm', desc: 'Schnelle Laserblitze, gut gegen einzelne Roboter.', model: zukunft.archer, muzzle: 0.225, shot: 0xff5a6e, glow: true },
+      cannon: { name: 'Plasmawerfer', desc: 'Langsam, trifft aber mehrere Roboter auf einmal.', model: zukunft.cannon, muzzle: 0.11, shot: 0xc9a8ff, glow: true },
+      frost:  { name: 'Kryofeld', desc: 'Verlangsamt getroffene Roboter.', model: zukunft.frost, muzzle: 0.22, shot: 0xa8f4ff, glow: true },
+    },
+  };
+})();
+
+</script>
+<script>
+// =====================================================================
+//  Die Zeitalter: Aussehen der Räume, Gegner und Burgen.
+//  tex tauscht Texturen aus, decor stellt Möbel in den Raum.
+//  Die Türme der Zeitalter stehen in towers.js.
+// =====================================================================
+(function () {
+  const TM = TK.tex.texMat, C = TK.tex.color;
+  const W = TK.CFG.room.w, D = TK.CFG.room.d, H = TK.CFG.room.h;
+  const lit = (key, color, e) => TK.tex.mat(key, { color, emissive: e });
+
+  // ---------- Räume ----------
+  function hut(scene, colliders) {
+    // Deckenbalken
+    for (let x = -W / 2 + 1.5; x < W / 2; x += 3)
+      TK.box(scene, 0.25, 0.3, D, x, H - 0.3, 0, TM('beam'), 2);
+    // Sitzbank an der Vorderwand (wie im Hütten-Bild)
+    const bench = TM('wallPine', 0xb08050);
+    TK.box(scene, 4.0, 0.08, 0.5, 0, 0.45, D / 2 - 0.25, bench, 2);
+    for (const x of [-1.8, 0, 1.8]) TK.box(scene, 0.08, 0.45, 0.4, x, 0, D / 2 - 0.25, bench, 2);
+    colliders.push({ x0: -2, z0: D / 2 - 0.5, x1: 2, z1: D / 2 });
+    // ein paar Kisten in der Ecke
+    TK.box(scene, 0.6, 0.6, 0.6, W / 2 - 0.5, 0, D / 2 - 0.5, TM('crate'), 1.6);
+    TK.box(scene, 0.5, 0.5, 0.5, W / 2 - 0.55, 0.6, D / 2 - 0.55, TM('crate'), 1.6).rotation.y = 0.3;
+    TK.box(scene, 0.6, 0.6, 0.6, W / 2 - 1.2, 0, D / 2 - 0.45, TM('crate'), 1.6).rotation.y = -0.15;
+    colliders.push({ x0: W / 2 - 1.55, z0: D / 2 - 0.85, x1: W / 2, z1: D / 2 });
+
+    // Queue-Ständer an der Wand (Deko aus dem Vorbild)
+    const rack = new THREE.Group(); rack.position.set(-W / 2 + 0.45, 0, -2.6); scene.add(rack);
+    TK.box(rack, 0.4, 0.05, 0.4, 0, 0, 0, TM('tableWood'), 2);
+    TK.box(rack, 0.06, 1.5, 0.06, 0, 0, 0, TM('tableWood'), 2);
+    TK.box(rack, 0.4, 0.04, 0.12, 0, 1.2, 0, TM('tableWood'), 2);
+    for (let i = 0; i < 5; i++) {
+      TK.box(rack, 0.025, 1.45, 0.025, -0.15 + i * 0.075, 0.05, 0.06, C([0xd9b77a, 0x2b2b30, 0xc9a26a, 0x6b2a20, 0xd9b77a][i]));
+    }
+    colliders.push({ x0: -W / 2, z0: -2.9, x1: -W / 2 + 0.75, z1: -2.3 });
+
+  }
+
+  function cellar(scene, colliders) {               // Hobbyraum in der Stadt
+    for (let x = -W / 2 + 1.5; x < W / 2; x += 3) TK.box(scene, 0.12, 0.12, D, x, H - 0.2, 0, C(0x8b9096), 0);
+    for (const x of [-4.5, 4.5]) TK.box(scene, 0.25, 0.05, 3, x, H - 0.3, 0, lit('neon', 0xffffff, 0xd8e4f0), 0, false);
+    const sofa = C(0x2f5f8f), leg = C(0x2b2b30);    // Sofa an der Vorderwand
+    TK.box(scene, 3, 0.35, 0.8, 0, 0.1, D / 2 - 0.5, sofa); TK.box(scene, 3, 0.5, 0.2, 0, 0.4, D / 2 - 0.15, sofa);
+    for (const s of [-1, 1]) { TK.box(scene, 0.2, 0.5, 0.8, s * 1.5, 0.1, D / 2 - 0.5, sofa); TK.box(scene, 0.1, 0.1, 0.6, s * 1.4, 0, D / 2 - 0.5, leg); }
+    colliders.push({ x0: -1.65, z0: D / 2 - 0.95, x1: 1.65, z1: D / 2 });
+    // Getränkeautomat und Spind
+    TK.box(scene, 0.7, 1.9, 1, W / 2 - 0.4, 0, D / 2 - 1.2, C(0xb23a2e)); TK.box(scene, 0.02, 1.1, 0.7, W / 2 - 0.76, 0.6, D / 2 - 1.2, lit('automat', 0xbfe8ff, 0x5a90b0), 0, false);
+    colliders.push({ x0: W / 2 - 0.8, z0: D / 2 - 1.75, x1: W / 2, z1: D / 2 - 0.65 });
+    for (let i = 0; i < 3; i++) { TK.box(scene, 0.5, 1.8, 0.48, -W / 2 + 0.27, 0, -3 + i * 0.5, TM('steel'), 2); TK.box(scene, 0.02, 0.12, 0.03, -W / 2 + 0.53, 1, -2.85 + i * 0.5, leg); }
+    colliders.push({ x0: -W / 2, z0: -3.3, x1: -W / 2 + 0.55, z1: -1.7 });
+  }
+
+  function station(scene, colliders) {              // Kommandobrücke
+    const cyan = lit('cyan', 0x4fe0ff, 0x1a90b8), pink = lit('violett', 0xb79bff, 0x5a30c0);
+    for (let x = -W / 2 + 1.5; x < W / 2; x += 3) { TK.box(scene, 0.3, 0.2, D, x, H - 0.2, 0, C(0x2c3344)); TK.box(scene, 0.08, 0.02, D, x, H - 0.22, 0, cyan, 0, false); }
+    for (const z of [-D / 2 + 0.02, D / 2 - 0.02]) TK.box(scene, W, 0.05, 0.03, 0, 0.12, z, pink, 0, false);
+    // Pulte an der Vorderwand
+    for (const x of [-2.2, 0, 2.2]) {
+      TK.box(scene, 1.8, 0.8, 0.5, x, 0, D / 2 - 0.3, TM('white'), 1); TK.box(scene, 1.6, 0.02, 0.36, x, 0.8, D / 2 - 0.32, cyan, 0, false);
+      TK.box(scene, 1.4, 0.7, 0.04, x, 1.1, D / 2 - 0.06, C(0x17324a)); TK.box(scene, 1.2, 0.03, 0.05, x, 1.4, D / 2 - 0.07, pink, 0, false);
+    }
+    colliders.push({ x0: -3.15, z0: D / 2 - 0.6, x1: 3.15, z1: D / 2 });
+    // Energiesäulen
+    for (const s of [-1, 1]) {
+      TK.box(scene, 0.6, 0.3, 0.6, s * (W / 2 - 0.6), 0, -3, C(0x2c3344)); TK.box(scene, 0.6, 0.3, 0.6, s * (W / 2 - 0.6), 2.2, -3, C(0x2c3344));
+      TK.box(scene, 0.3, 1.9, 0.3, s * (W / 2 - 0.6), 0.3, -3, s < 0 ? cyan : pink, 0, false);
+      colliders.push({ x0: s * (W / 2 - 0.6) - 0.35, z0: -3.35, x1: s * (W / 2 - 0.6) + 0.35, z1: -2.65 });
+    }
+  }
+
+  TK.ERAS = {
+    mittelalter: { tex: {}, decor: hut, enemy: 'ritter', castle: 'burg', base: 'Burg', foes: 'Ritter', cushion: 0x24602f, bg: 0x2a1d14,
+      colors: [[0x9aa3ad, 0xb23a2e], [0xb9a27a, 0x2e6fb2], [0x5b6169, 0x3d2a52]],
+      light: { sky: 0xfff1dc, ground: 0x5a3e28, hemi: 0.75, window: 0xfff0d0, glow: 0xfff3c4, lamp: 0xffe7b0 } },
+    gegenwart: { decor: cellar, enemy: 'soldat', castle: 'bunker', base: 'Basis', foes: 'Soldaten', cushion: 0x3a3f46, bg: 0x24272b,
+      tex: { wallPine: 'plaster', floorWood: 'tiles', ceiling: 'plaster', beam: 'steel', tableWood: 'steel', shelfWood: 'darkmetal', shelfBack: 'steel', outside: 'city', felt: 'lawn', path: 'asphalt', stone: 'tiles' },
+      colors: [[0x5f6b45, 0x4b5638], [0x8a7f5c, 0x6d6446], [0x3a3f46, 0x25282d]],
+      light: { sky: 0xf4f8ff, ground: 0x5a5f66, hemi: 0.8, window: 0xe8f2ff, glow: 0xffffff, lamp: 0xf4f6ff } },
+    zukunft: { decor: station, enemy: 'roboter', castle: 'station', base: 'Station', foes: 'Roboter', cushion: 0x2b7fa6, bg: 0x0b0f1c,
+      tex: { wallPine: 'hull', floorWood: 'deck', ceiling: 'deck', beam: 'white', tableWood: 'hull', shelfWood: 'white', shelfBack: 'deck', outside: 'space', felt: 'holo', path: 'energy', stone: 'white', crate: 'deck' },
+      colors: [[0xc6cede, 0xff5a6e], [0x8fa0c0, 0x4fe0ff], [0x56607a, 0xb79bff]],
+      light: { sky: 0xdfe8ff, ground: 0x3a3560, hemi: 0.85, window: 0x9fc4ff, glow: 0xc8f4ff, lamp: 0xd8e8ff } },
+  };
+
+  // Eingangshalle
+  TK.HALL = { tex: { wallPine: 'stone', floorWood: 'tiles' }, bg: 0x1c1a20,
+    light: { sky: 0xfff4e6, ground: 0x4a4650, hemi: 1.1, window: 0xffe2b8, glow: 0xfff3c4, lamp: 0xffe7c0 } };
+
+  TK.setEra = function (id) {
+    const e = TK.theme = id ? TK.ERAS[id] : TK.HALL;
+    if (!id) return;
+    TK.models.knight = TK.models[e.enemy]; TK.models.castle = TK.models[e.castle];
+    for (const k in TK.TOWERS) {
+      const s = TK.TOWER_SKINS[id][k];
+      Object.assign(TK.TOWERS[k], { name: s.name, desc: s.desc, shot: s.shot, glow: !!s.glow, muzzle: s.muzzle });
+      TK.models[k] = s.model;
+    }
+    ['knight', 'scout', 'heavy'].forEach((k, i) => { [TK.ENEMIES[k].armor, TK.ENEMIES[k].cloth] = e.colors[i]; });
+  };
+
+  // ---------- Gegner: legL, legR und arm bewegen sich beim Laufen ----------
+  function body(def, build) {
+    const g = new THREE.Group(), u = 0.012, a = C(def.armor), c = C(def.cloth);
+    const legL = new THREE.Group(), legR = new THREE.Group(), arm = new THREE.Group();
+    legL.position.set(-1.1 * u, 4 * u, 0); legR.position.set(1.1 * u, 4 * u, 0); arm.position.set(2.8 * u, 8 * u, 0);
+    g.add(legL, legR, arm);
+    build((p, w, h, d, x, y, z, m) => TK.box(p, w * u, h * u, d * u, x * u, y * u, z * u, m), g, legL, legR, arm, a, c);
+    g.userData = { legL, legR, arm };
+    g.scale.setScalar(def.scale);
+    g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    return g;
+  }
+  TK.models.soldat = def => body(def, (b, g, l, r, arm, a, c) => {
+    const skin = C(0xd8a47f), gun = C(0x1d1d22);
+    for (const p of [l, r]) { b(p, 1.8, 3, 2, 0, -3, 0, c); b(p, 1.9, 1, 2.6, 0, -4, 0.2, gun); }
+    b(g, 4.4, 5, 2.4, 0, 4, 0, a); b(g, 4.6, 2.4, 2.9, 0, 5.6, 0, c);
+    b(g, 2.8, 2.6, 2.8, 0, 9.2, 0, skin); b(g, 3.8, 1.8, 3.8, 0, 11, 0, a); b(g, 3, 3.4, 1.4, 0, 5.4, -1.9, c);
+    b(g, 1.2, 3.4, 1.4, -2.8, 5, 0.6, a);
+    b(arm, 1.2, 3.4, 1.4, 0, -3.2, 0, a); b(arm, 0.7, 0.9, 6, -0.6, -2.6, 2, gun);
+  });
+  TK.models.roboter = def => body(def, (b, g, l, r, arm, a, c) => {
+    const eye = lit('auge' + def.cloth, def.cloth, def.cloth), dark = C(0x2c3344);
+    for (const p of [l, r]) { b(p, 1.1, 3.4, 1.1, 0, -3.4, 0, dark); b(p, 2, 1, 2.8, 0, -4, 0.3, a); }
+    b(g, 3, 1, 2, 0, 4, 0, dark); b(g, 5, 4.2, 3, 0, 5, 0, a); b(g, 1.6, 1.6, 0.3, 0, 6.4, 1.5, eye);
+    b(g, 1.4, 0.8, 1.4, 0, 9.2, 0, dark); b(g, 4, 2.8, 3.4, 0, 10, 0, a); b(g, 3.2, 0.9, 0.3, 0, 11, 1.7, eye);
+    b(g, 0.4, 2, 0.4, 1.2, 12.8, 0, dark); b(g, 1.2, 4, 1.4, -3.2, 4.6, 0, dark);
+    b(arm, 1.2, 3.4, 1.4, 0.3, -3.2, 0, dark); b(arm, 1.8, 1.8, 3, 0.3, -4.2, 1, a); b(arm, 0.8, 0.8, 0.4, 0.3, -3.7, 2.6, eye);
+  });
+
+  // ---------- Burgen: Eingang links (-x), flag bewegt sich ----------
+  TK.models.bunker = function (w, d) {
+    const g = new THREE.Group(), s = TM('plaster', 0xa8a69c), k = C(0x2b2b30);
+    TK.box(g, w, 0.02, d, 0, 0, 0, TM('asphalt'), 8);
+    TK.box(g, w * 0.8, 0.2, d * 0.6, 0.02, 0.02, 0, s, 6); TK.box(g, w * 0.86, 0.04, d * 0.66, 0.02, 0.22, 0, s, 6);
+    TK.box(g, 0.01, 0.13, 0.13, -w * 0.4 + 0.015, 0.02, 0, k);
+    for (const z of [-1, 1]) TK.box(g, 0.01, 0.03, 0.12, -w * 0.4 + 0.015, 0.14, z * d * 0.2, k);
+    for (const z of [-1, 1]) for (let i = 0; i < 4; i++) TK.box(g, 0.08, 0.05, 0.05, -w / 2 + 0.06 + i * 0.12, 0.02, z * (d / 2 - 0.05), TM('sandbag'), 20);
+    TK.box(g, 0.2, 0.22, 0.2, 0.08, 0.26, 0.08, s, 6); TK.box(g, 0.21, 0.05, 0.21, 0.08, 0.38, 0.08, lit('fenster', 0xbfe8ff, 0x3a6880));
+    TK.box(g, 0.012, 0.3, 0.012, 0.08, 0.48, 0.08, k);
+    g.userData.flag = TK.box(g, 0.02, 0.05, 0.16, 0.08, 0.7, 0.08, C(0xd8dde2));   // Radar
+    return g;
+  };
+  TK.models.station = function (w, d) {
+    const g = new THREE.Group(), s = TM('white'), cy = lit('cyan', 0x4fe0ff, 0x1a90b8), k = C(0x2c3344);
+    TK.box(g, w, 0.02, d, 0, 0, 0, TM('deck'), 6);
+    for (let i = 0; i < 4; i++) { const f = 1 - i * 0.2; TK.box(g, w * 0.8 * f, 0.09, d * 0.7 * f, 0.02, 0.02 + i * 0.1, 0, s, 5); TK.box(g, w * 0.8 * f + 0.005, 0.01, d * 0.7 * f + 0.005, 0.02, 0.11 + i * 0.1, 0, cy); }
+    TK.box(g, 0.02, 0.085, 0.13, -w * 0.4 + 0.015, 0.02, 0, k); TK.box(g, 0.022, 0.01, 0.13, -w * 0.4 + 0.013, 0.1, 0, cy);
+    for (const z of [-1, 1]) for (const x of [-1, 1]) { TK.box(g, 0.05, 0.3, 0.05, x * (w / 2 - 0.05), 0.02, z * (d / 2 - 0.05), k); TK.box(g, 0.06, 0.04, 0.06, x * (w / 2 - 0.05), 0.32, z * (d / 2 - 0.05), cy); }
+    TK.box(g, 0.02, 0.2, 0.02, 0.02, 0.42, 0, k);
+    g.userData.flag = TK.box(g, 0.02, 0.02, 0.24, 0.02, 0.6, 0, cy);
+    return g;
+  };
+})();
+
+</script>
+<script>
+// =====================================================================
 //  Die Welt: Holzhütte, Billardtisch (Spielfeld) und Licht.
 // =====================================================================
 (function () {
@@ -740,6 +1072,7 @@ TK.makeWave = function (n) {
   const TM = TK.tex.texMat, C = TK.tex.color;
 
   TK.buildWorld = function (scene) {
+    const TH = TK.theme;
     const W = room.w, D = room.d, H = room.h;
     const colliders = [];                    // Rechtecke {x0,z0,x1,z1}, in die man nicht laufen kann
 
@@ -762,24 +1095,12 @@ TK.makeWave = function (n) {
       TK.box(scene, 0.22, 0.06, wx + 0.1, x - sx * 0.02, wy1, 0, fr, 2);
       TK.box(scene, 0.06, wy1 - wy0, 0.05, x, wy0, 0, fr, 2);
       const out = new THREE.Mesh(new THREE.PlaneGeometry(wx, wy1 - wy0),
-        new THREE.MeshBasicMaterial({ map: TK.tex.outside }));
+        new THREE.MeshBasicMaterial({ map: TK.tex[TK.tex.real('outside')] }));
       out.position.set(x + sx * 0.12, (wy0 + wy1) / 2, 0);
       out.rotation.y = -sx * Math.PI / 2;
       scene.add(out);
     }
-    // Deckenbalken
-    for (let x = -W / 2 + 1.5; x < W / 2; x += 3)
-      TK.box(scene, 0.25, 0.3, D, x, H - 0.3, 0, TM('beam'), 2);
-    // Sitzbank an der Vorderwand (wie im Hütten-Bild)
-    const bench = TM('wallPine', 0xb08050);
-    TK.box(scene, 4.0, 0.08, 0.5, 0, 0.45, D / 2 - 0.25, bench, 2);
-    for (const x of [-1.8, 0, 1.8]) TK.box(scene, 0.08, 0.45, 0.4, x, 0, D / 2 - 0.25, bench, 2);
-    colliders.push({ x0: -2, z0: D / 2 - 0.5, x1: 2, z1: D / 2 });
-    // ein paar Kisten in der Ecke
-    TK.box(scene, 0.6, 0.6, 0.6, W / 2 - 0.5, 0, D / 2 - 0.5, TM('crate'), 1.6);
-    TK.box(scene, 0.5, 0.5, 0.5, W / 2 - 0.55, 0.6, D / 2 - 0.55, TM('crate'), 1.6).rotation.y = 0.3;
-    TK.box(scene, 0.6, 0.6, 0.6, W / 2 - 1.2, 0, D / 2 - 0.45, TM('crate'), 1.6).rotation.y = -0.15;
-    colliders.push({ x0: W / 2 - 1.55, z0: D / 2 - 0.85, x1: W / 2, z1: D / 2 });
+    TH.decor(scene, colliders);
 
     // ---------- Billardtisch ----------
     const fw = table.cols * table.cell, fd = table.rows * table.cell;      // Filzfläche
@@ -799,7 +1120,7 @@ TK.makeWave = function (n) {
     TK.box(tg, table.rail, 0.07, fd, -ow / 2 + table.rail / 2, top - 0.04, 0, tw, 2);
     TK.box(tg, table.rail, 0.07, fd, ow / 2 - table.rail / 2, top - 0.04, 0, tw, 2);
     // Gummibande (grün, schmal) innen
-    const cushion = C(0x24602f);
+    const cushion = C(TH.cushion);
     TK.box(tg, fw, 0.035, 0.03, 0, top, -fd / 2 + 0.015, cushion);
     TK.box(tg, fw, 0.035, 0.03, 0, top, fd / 2 - 0.015, cushion);
     TK.box(tg, 0.03, 0.035, fd, -fw / 2 + 0.015, top, 0, cushion);
@@ -816,7 +1137,7 @@ TK.makeWave = function (n) {
       { x0: tx + tr.x - tr.w / 2, z0: tz, x1: tx + tr.x + tr.w / 2, z1: tz + od / 2 - table.rail + tr.d }];
 
     // Filz als Raster-Fläche (eine Texturkachel = ein Feld)
-    const feltTex = TK.tex.felt.clone(); feltTex.needsUpdate = true;
+    const feltTex = TK.tex[TK.tex.real('felt')].clone(); feltTex.needsUpdate = true;
     feltTex.repeat.set(table.cols, table.rows);
     const felt = new THREE.Mesh(new THREE.PlaneGeometry(fw, fd), new THREE.MeshLambertMaterial({ map: feltTex }));
     felt.rotation.x = -Math.PI / 2;
@@ -825,22 +1146,13 @@ TK.makeWave = function (n) {
     felt.name = 'felt';
     scene.add(felt);
 
-    // Queue-Ständer an der Wand (Deko aus dem Vorbild)
-    const rack = new THREE.Group(); rack.position.set(-W / 2 + 0.45, 0, -2.6); scene.add(rack);
-    TK.box(rack, 0.4, 0.05, 0.4, 0, 0, 0, tw, 2);
-    TK.box(rack, 0.06, 1.5, 0.06, 0, 0, 0, tw, 2);
-    TK.box(rack, 0.4, 0.04, 0.12, 0, 1.2, 0, tw, 2);
-    for (let i = 0; i < 5; i++) {
-      TK.box(rack, 0.025, 1.45, 0.025, -0.15 + i * 0.075, 0.05, 0.06, C([0xd9b77a, 0x2b2b30, 0xc9a26a, 0x6b2a20, 0xd9b77a][i]));
-    }
-    colliders.push({ x0: -W / 2, z0: -2.9, x1: -W / 2 + 0.75, z1: -2.3 });
-
     // ---------- Licht ----------
-    scene.add(new THREE.HemisphereLight(0xfff1dc, 0x5a3e28, 0.75));
-    scene.add(new THREE.AmbientLight(0xffe8cc, 0.25));
+    const L = TH.light;
+    scene.add(new THREE.HemisphereLight(L.sky, L.ground, L.hemi));
+    scene.add(new THREE.AmbientLight(L.sky, 0.25));
     // Sonnenlicht durch die Fenster
     for (const sx of [-1, 1]) {
-      const sun = new THREE.PointLight(0xfff0d0, 6, 9, 1.6);
+      const sun = new THREE.PointLight(L.window, 6, 9, 1.6);
       sun.position.set(sx * (W / 2 - 0.4), 2.2, 0);
       scene.add(sun);
     }
@@ -849,9 +1161,9 @@ TK.makeWave = function (n) {
     TK.box(lamp, 0.03, 1.4, 0.03, -0.9, -1.4, 0, C(0x2b2b30), 0, false);
     TK.box(lamp, 0.03, 1.4, 0.03, 0.9, -1.4, 0, C(0x2b2b30), 0, false);
     TK.box(lamp, 2.4, 0.22, 0.5, 0, -1.62, 0, TM('shelfWood'), 2, false);
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.42), new THREE.MeshBasicMaterial({ color: 0xfff3c4 }));
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.42), new THREE.MeshBasicMaterial({ color: L.glow }));
     glow.rotation.x = Math.PI / 2; glow.position.y = -1.625; lamp.add(glow);
-    const spot = new THREE.SpotLight(0xffe7b0, 20, 6, 0.95, 0.55, 1.4);
+    const spot = new THREE.SpotLight(L.lamp, 20, 6, 0.95, 0.55, 1.4);
     spot.position.set(tx, H - 1.7, tz);
     spot.target.position.set(tx, top, tz);
     spot.castShadow = true;
@@ -1136,14 +1448,79 @@ TK.makeWave = function (n) {
 </script>
 <script>
 // =====================================================================
-//  Die Hütte als Menü: Ablage und Tablett am Tisch, Karten an der Wand,
-//  Steuerungs-Plakat, großes Schild über dem Tisch, Einstellungsschublade.
+//  Die Hütte als Menü: Ablage und Tablett am Tisch, Tür zur
+//  Eingangshalle, Steuerungs-Plakat, großes Schild über dem Tisch, Einstellungsschublade.
 //  Alles Anwählbare ist ein "ui"-Objekt: { hint(), use(), hover(an) }.
 // =====================================================================
 (function () {
   const { room, table, shelf: SH } = TK.CFG;
   const T = TK.tex, TM = T.texMat, C = T.color;
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+  // Trefferflächen und Schilder, die zu H gehören
+  TK.uiKit = H => ({
+    addHit(parent, w, h, d, x, y, z, ui) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hitMat);
+      m.position.set(x, y, z); m.userData.ui = ui; parent.add(m); H.hits.push(m);
+      return m;
+    },
+    dyn(parent, sign, x, y, z, rx = 0) {
+      sign.mesh.position.set(x, y, z); sign.mesh.rotation.x = rx; parent.add(sign.mesh);
+      H.signs.push(sign);
+      return sign;
+    },
+  });
+
+  // Steuerungs-Plakat
+  TK.poster = function (H, parent) {
+    const g = new THREE.Group(); parent.add(g);
+    TK.bake(g.add(new THREE.Group()).children[0].add(TK.box(null, 3.5, 1.9, 0.04, 0, -0.95, 0.02, TM('tableWood'), 2)));
+    TK.uiKit(H).dyn(g, T.sign(3.4, 1.8, 1500, (c, w, h) => {
+      T.board(c, w, h, '#e9d8b0', '#5b3a1e', 12);
+      const col = (x, head, rows) => {
+        c.textAlign = 'left'; c.fillStyle = '#7a2c20'; c.font = `700 50px ${T.TEXT}`; c.fillText(head, x, 80);
+        rows.forEach(([k, v], i) => {
+          c.fillStyle = '#2b1a0c'; c.font = `700 32px ${T.TEXT}`; c.fillText(k, x, 145 + i * 78);
+          c.font = `30px ${T.TEXT}`; c.fillText(v, x, 180 + i * 78);
+        });
+      };
+      col(50, 'VR-Brille', [['Greiftaste gedrückt halten', 'Turm in die Hand nehmen, loslassen = hinstellen'], ['Zeigefinger-Taste', 'mit dem Laser wählen und kaufen'], ['Linker Stick', 'laufen, gegen den Tisch = hinaufsteigen'],
+        ['Rechter Stick', 'drehen, hoch/runter = größer/kleiner'], ['Linke Handfläche ansehen', 'zeigt Gold, Burg und Welle'], ['A  /  B', 'Welle starten  /  Tempo'], ['X', 'Pause'], ['Knöpfe am Tablett', 'anzielen oder mit der Hand drücken']]);
+      col(790, 'PC', [['W A S D', 'laufen, gegen den Tisch = hinaufsteigen'], ['Shift  /  C', 'rennen  /  ducken'], ['Maus', 'umschauen'], ['Linksklick oder E', 'kaufen, Turm nehmen, hinstellen'],
+        ['Rechtsklick', 'Turm zurückstellen'], ['P', 'Pause'], ['Esc', 'Maus freigeben']]);
+    }), 0, 0, 0.045);
+    return g;
+  };
+
+  // Einstellungen als Gegenstände in eine Schublade legen
+  TK.fillDrawer = function (H, drawer, act) {
+    const { addHit } = TK.uiKit(H);
+    const keys = Object.keys(TK.settings.DEF), dw = (SH.w - 0.25) / keys.length;
+    keys.forEach((k, i) => {
+      const def = TK.settings.DEF[k], x = (i - (keys.length - 1) / 2) * dw;
+      const mesh = TK.bake(TK.models[def.model]());
+      const home = new THREE.Vector3(x, 0.052, -0.13);
+      mesh.position.copy(home); mesh.scale.setScalar(def.model === 'hourglass' ? 0.75 : 1.15);
+      mesh.traverse(o => { o.castShadow = false; });
+      drawer.drawerObj.add(mesh);
+      const tag = T.tag(dw - 0.03, 0.11, () => [def.name, TK.settings.label(k)]);
+      tag.mesh.position.set(x, 0.1, -0.31); tag.mesh.rotation.x = -0.75; drawer.drawerObj.add(tag.mesh);
+      const it = { key: k, mesh, home, tag, held: false,
+        toggle() { TK.settings.next(k); tag.redraw(); act.setting(k); } };
+      it.ui = { hint: () => `${def.name}: ${TK.settings.label(k)}  [Klick: ändern]`, use: () => { it.spin = 1; it.toggle(); } };
+      it.hit = addHit(drawer.drawerObj, dw - 0.05, 0.12, 0.3, x, 0.1, -0.2, it.ui);
+      H.items.push(it);
+    });
+    H.drawer = drawer; drawer.open = 0; drawer.isOpen = false;
+    H.updateDrawer = function (dt) {
+      drawer.open += ((drawer.isOpen ? 1 : 0) - drawer.open) * Math.min(1, dt * 7);
+      drawer.drawerObj.position.z = SH.d - 0.01 + drawer.open * 0.4;
+      for (const it of H.items) {
+        it.spin = Math.max(0, (it.spin || 0) - dt * 2);
+        if (!it.held) { it.mesh.position.lerp(it.home, Math.min(1, dt * 10)); it.mesh.rotation.y = 0.3 + it.spin * Math.PI * 2; }
+      }
+    };
+  };
 
   // act = Aktionen aus main.js, S = Spielzustand
   TK.buildHouse = function (scene, shelf, S, act) {
@@ -1152,16 +1529,7 @@ TK.makeWave = function (n) {
     const fixed = new THREE.Group(); g.add(fixed);         // wird am Ende verschmolzen
     const frontZ = table.z + (table.rows * table.cell) / 2, railTop = table.top + 0.03;
 
-    function addHit(parent, w, h, d, x, y, z, ui) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hitMat);
-      m.position.set(x, y, z); m.userData.ui = ui; parent.add(m); H.hits.push(m);
-      return m;
-    }
-    function dyn(parent, sign, x, y, z, rx = 0) {
-      sign.mesh.position.set(x, y, z); sign.mesh.rotation.x = rx; parent.add(sign.mesh);
-      H.signs.push(sign);
-      return sign;
-    }
+    const { addHit, dyn } = TK.uiKit(H);
 
     // ---------- Ablage auf der vorderen Bande ----------
     const BN = TK.BENCH, bz = frontZ + table.rail / 2;
@@ -1201,16 +1569,16 @@ TK.makeWave = function (n) {
       () => S.over ? 'Neues Spiel beginnen' : `Welle ${S.next} starten`, act.wave, under(-0.37));
     button(-0.19, 0.075, 0.09, 0x3d5f8f, ['Welle', 'vor'], () => 'Bis zur nächsten neuen Welle vorspulen', act.next, under(-0.19));
     button(-0.01, 0.075, 0.09, 0xd9b23a, () => ['Tempo', 'x' + S.speed], () => 'Spieltempo umschalten', act.speed, under(-0.01));
-    button(0.17, 0.075, 0.09, 0x6d7178, () => S.frozen ? ['Weiter-', 'spielen'] : ['Pause'], () => S.frozen ? 'Weiterspielen' : 'Ritter anhalten', act.freeze, under(0.17));
+    button(0.17, 0.075, 0.09, 0x6d7178, () => S.frozen ? ['Weiter-', 'spielen'] : ['Pause'], () => S.frozen ? 'Weiterspielen' : 'Gegner anhalten', act.freeze, under(0.17));
     button(0.0, -0.13, 0.09, 0x3f8a46, () => ['Turmplatz +1', TK.slotPrice()], () => 'Einen Turm mehr aufstellen dürfen: ' + TK.slotPrice(), act.slot, { x: 0.2, z: -0.13, w: 0.24 });
     // kleines Schild
     dyn(tray, T.sign(0.46, 0.15, 640, (c, w, h) => {
       T.board(c, w, h, '#3b2416', '#f2c94c', 8);
       c.textAlign = 'center'; c.fillStyle = '#f2c94c'; c.font = `700 66px ${T.TEXT}`;
-      c.fillText(S.over ? 'Burg gefallen' : S.active ? `Welle ${S.wave} läuft` : `Welle ${S.next} bereit`, w / 2, 90);
+      c.fillText(S.won ? 'Geschafft!' : S.over ? act.era().base + ' gefallen' : S.active ? `Welle ${S.wave}/${TK.WAVES} läuft` : `Welle ${S.next}/${TK.WAVES} bereit`, w / 2, 90);
       c.fillStyle = '#efe1bf'; c.font = `50px ${T.TEXT}`;
       c.fillText(`Türme ${S.placed} von ${S.slots}`, w / 2, 165);
-    }, { key: () => [S.over, S.active, S.wave, S.next, S.placed, S.slots].join() }), -0.36, 0.085, -0.12, -0.75);
+    }, { key: () => [S.over, S.won, S.active, S.wave, S.next, S.placed, S.slots].join() }), -0.36, 0.085, -0.12, -0.75);
     TK.box(base, 0.4, 0.06, 0.02, -0.36, 0.02, -0.17, TM('tableWood'), 4);
     // Verkaufskiste
     const cx = 0.49, cr = TM('crate');
@@ -1232,77 +1600,37 @@ TK.makeWave = function (n) {
       c.textAlign = 'center';
       const page = S.page;
       const [head, lines] = page != null ? [`Anleitung ${page + 1}/${GUIDE.length}: ${GUIDE[page][0]}`, GUIDE[page].slice(1)]
-        : S.over ? ['Die Burg ist gefallen', [`Die Ritter haben sie in Welle ${S.wave} eingenommen.`, 'Drück am Tablett auf den roten Knopf für ein neues Spiel.']]
+        : S.won ? [`${S.level.name} ${TK.DIFFS[S.diff].name} geschafft!`, [TK.DIFFS[S.diff + 1] ? `Du hast „${TK.DIFFS[S.diff + 1].name}“ freigeschaltet.` : 'Das war die schwerste Stufe. Stark!', 'Durch die Tür links vom Regal geht es zurück in die Halle.']]
+        : S.over ? [`Die ${act.era().base} ist gefallen`, [`Die ${act.era().foes} haben sie in Welle ${S.wave} eingenommen.`, 'Drück am Tablett auf den roten Knopf für ein neues Spiel.']]
         : S.frozen ? ['Pause', ['Am Tablett geht es weiter.']]
-        : [TK.board.map.name, [S.active ? `Welle ${S.wave} läuft` : `Welle ${S.next} ist bereit`, `Türme ${S.placed} von ${S.slots}   ·   Beste Welle ${TK.settings.best(TK.board.map.id)}`]];
-      c.fillStyle = '#f2c94c'; c.font = `700 ${page != null ? 60 : 92}px ${page != null ? T.TEXT : T.PIXEL}`; c.fillText(head, w / 2, 122);
+        : [`${S.level.name}: ${TK.DIFFS[S.diff].name}`, [S.active ? `Welle ${S.wave} von ${TK.WAVES} läuft` : `Welle ${S.next} von ${TK.WAVES} ist bereit`, `Türme ${S.placed} von ${S.slots}`]];
+      c.fillStyle = '#f2c94c';
+      let size = page != null ? 60 : 84;             // lange Überschriften verkleinern, bis sie passen
+      do { c.font = `700 ${size}px ${page != null ? T.TEXT : T.PIXEL}`; size -= 2; } while (c.measureText(head).width > w - 80);
+      c.fillText(head, w / 2, 122);
       c.fillStyle = '#efe1bf'; c.font = `44px ${T.TEXT}`;
       lines.forEach((l, i) => c.fillText(l, w / 2, 215 + i * 66));
-    }, { key: () => [S.page, S.over, S.frozen, S.active, S.wave, S.next, S.placed, S.slots, TK.board.map.id].join() }), 0, 0, 0.001);
+    }, { key: () => [S.page, S.over, S.won, S.frozen, S.active, S.wave, S.next, S.placed, S.slots].join() }), 0, 0, 0.001);
 
-    // ---------- Karten an der Wand links vom Regal ----------
-    const wz = -room.d / 2;
-    dyn(g, T.tag(1.5, 0.24, ['Karte wählen']), -4.1, 2.62, wz + 0.03);
-    TK.MAPS.forEach((m, i) => {
-      const x = -5.6 + i * 1.5, y = 1.75, w = 1.3, h = 1.1;
-      const isOn = () => TK.board.map === m;
-      TK.box(fixed, w + 0.1, h + 0.1, 0.04, x, y - h / 2 - 0.05, wz + 0.02, TM('tableWood'), 2);
-      let hot = false;
-      const s = dyn(g, T.sign(w, h, 780, (c, W, HH) => {
-        T.board(c, W, HH, '#e9d8b0', isOn() ? '#f2c94c' : hot ? '#fff1b0' : '#5b3a1e', isOn() || hot ? 26 : 10);
-        const s = 21, ox = (W - 32 * s) / 2, oy = 46;
-        c.fillStyle = '#2f7a3c'; c.fillRect(ox, oy, 32 * s, 19 * s);
-        c.strokeStyle = '#a97f4f'; c.lineWidth = s; c.lineJoin = 'miter'; c.beginPath();
-        m.path.forEach(([a, b], k) => c[k ? 'lineTo' : 'moveTo'](ox + (a + 0.5) * s, oy + (b + 0.5) * s)); c.stroke();
-        const K = m.castle; c.fillStyle = '#8f8a80'; c.fillRect(ox + K.c0 * s, oy + K.r0 * s, (K.c1 - K.c0 + 1) * s, (K.r1 - K.r0 + 1) * s);
-        c.fillStyle = '#3d5f8f'; for (const [a, b] of [[K.c0, K.r0], [K.c1, K.r0], [K.c0, K.r1], [K.c1, K.r1]]) c.fillRect(ox + a * s, oy + b * s, s, s);
-        c.textAlign = 'center'; c.fillStyle = '#2b1a0c'; c.font = `700 62px ${T.TEXT}`; c.fillText(m.name, W / 2, 530);
-        c.font = `40px ${T.TEXT}`; c.fillText(`${m.level}  ·  Beste Welle: ${TK.settings.best(m.id)}`, W / 2, 595);
-      }, { key: () => [isOn(), TK.settings.best(m.id)].join() }), x, y, wz + 0.045);
-      addHit(g, w, h, 0.05, x, y, wz + 0.04, {
-        hint: () => isOn() ? m.name + ': diese Karte liegt gerade auf dem Tisch.' : `${m.name} (${m.level}) auf den Tisch legen  [Klick]`,
-        use: () => act.map(m), hover: on => { hot = on; s.redraw(); },
-      });
-    });
+    // ---------- Tür zurück zur Eingangshalle, links vom Regal ----------
+    const wz = -room.d / 2, dx = -4.1;
+    TK.box(fixed, 1.5, 2.35, 0.06, dx, 0, wz + 0.03, TM('beam'), 2);
+    TK.box(fixed, 1.2, 2.15, 0.05, dx, 0, wz + 0.06, TM('shelfWood'), 2);
+    for (const y of [0.4, 1.6]) TK.box(fixed, 1.1, 0.07, 0.03, dx, y, wz + 0.09, C(0x2b2b30));
+    TK.box(fixed, 0.05, 0.16, 0.06, dx + 0.45, 1.0, wz + 0.11, C(0xd9b23a));
+    let doorHot = false;
+    const door = dyn(g, T.sign(1.3, 0.3, 700, (c, w, h) => {
+      T.board(c, w, h, '#e9d8b0', doorHot ? '#f2c94c' : '#5b3a1e', doorHot ? 16 : 8);
+      c.textAlign = 'center'; c.fillStyle = '#2b1a0c'; c.font = `700 62px ${T.TEXT}`; c.fillText('Zur Eingangshalle', w / 2, 72);
+      c.font = `38px ${T.TEXT}`; c.fillText('Level und Schwierigkeit wählen', w / 2, 128);
+    }), dx, 2.55, wz + 0.05);
+    addHit(g, 1.4, 2.7, 0.06, dx, 1.35, wz + 0.1, { hint: () => 'Zurück in die Eingangshalle, dein Spiel wird gespeichert', use: () => act.leave(), hover: on => { doorHot = on; door.redraw(); } });
 
-    // ---------- Steuerungs-Plakat rechts vom Regal ----------
-    TK.box(fixed, 3.5, 1.9, 0.04, 3.9, 0.85, wz + 0.02, TM('tableWood'), 2);
-    dyn(g, T.sign(3.4, 1.8, 1500, (c, w, h) => {
-      T.board(c, w, h, '#e9d8b0', '#5b3a1e', 12);
-      const col = (x, head, rows) => {
-        c.textAlign = 'left'; c.fillStyle = '#7a2c20'; c.font = `700 50px ${T.TEXT}`; c.fillText(head, x, 80);
-        rows.forEach(([k, v], i) => {
-          c.fillStyle = '#2b1a0c'; c.font = `700 32px ${T.TEXT}`; c.fillText(k, x, 145 + i * 78);
-          c.font = `30px ${T.TEXT}`; c.fillText(v, x, 180 + i * 78);
-        });
-      };
-      col(50, 'VR-Brille', [['Greiftaste gedrückt halten', 'Turm in die Hand nehmen, loslassen = hinstellen'], ['Zeigefinger-Taste', 'mit dem Laser wählen und kaufen'], ['Linker Stick', 'laufen, gegen den Tisch = hinaufsteigen'],
-        ['Rechter Stick', 'drehen, hoch/runter = größer/kleiner'], ['Linke Handfläche ansehen', 'zeigt Gold, Burg und Welle'], ['A  /  B', 'Welle starten  /  Tempo'], ['X', 'Pause'], ['Knöpfe am Tablett', 'anzielen oder mit der Hand drücken']]);
-      col(790, 'PC', [['W A S D', 'laufen, gegen den Tisch = hinaufsteigen'], ['Shift  /  C', 'rennen  /  ducken'], ['Maus', 'umschauen'], ['Linksklick oder E', 'kaufen, Turm nehmen, hinstellen'],
-        ['Rechtsklick', 'Turm zurückstellen'], ['P', 'Pause'], ['Esc', 'Maus freigeben']]);
-    }), 3.9, 1.8, wz + 0.045);
+    const po = TK.poster(H, g); po.position.set(3.9, 1.8, wz);
 
     TK.bake(fixed);
 
-    // ---------- Einstellungsschublade: jede Option ist ein Gegenstand ----------
-    const drawer = shelf.slots.find(s => s.id === 'drawer1');
-    const keys = Object.keys(TK.settings.DEF), dw = (SH.w - 0.25) / keys.length;
-    keys.forEach((k, i) => {
-      const def = TK.settings.DEF[k], x = (i - (keys.length - 1) / 2) * dw;
-      const mesh = TK.bake(TK.models[def.model]());
-      const home = new THREE.Vector3(x, 0.052, -0.13);
-      mesh.position.copy(home); mesh.scale.setScalar(def.model === 'hourglass' ? 0.75 : 1.15);
-      mesh.traverse(o => { o.castShadow = false; });
-      drawer.drawerObj.add(mesh);
-      const tag = T.tag(dw - 0.03, 0.11, () => [def.name, TK.settings.label(k)]);
-      tag.mesh.position.set(x, 0.1, -0.31); tag.mesh.rotation.x = -0.75; drawer.drawerObj.add(tag.mesh);
-      const it = { key: k, mesh, home, tag, held: false,
-        toggle() { TK.settings.next(k); tag.redraw(); act.setting(k); } };
-      it.ui = { hint: () => `${def.name}: ${TK.settings.label(k)}  [Klick: ändern]`, use: () => { it.spin = 1; it.toggle(); } };
-      it.hit = addHit(drawer.drawerObj, dw - 0.05, 0.12, 0.3, x, 0.1, -0.2, it.ui);
-      H.items.push(it);
-    });
-    H.drawer = drawer; drawer.open = 0; drawer.isOpen = false;
+    TK.fillDrawer(H, shelf.slots.find(s => s.id === 'drawer1'), act);
 
     H.refresh = () => { for (const s of H.signs) s.refresh(); const p = shelf.slots.find(s => s.id === 'slot'); p.tag.refresh(); };
     H.update = function (dt) {
@@ -1310,23 +1638,141 @@ TK.makeWave = function (n) {
         b.press = Math.max(0, b.press - dt * 4);
         b.cap.position.y = 0.045 - Math.sin(b.press * Math.PI) * 0.014 + (b.hot ? 0.006 : 0);
       }
-      drawer.open += ((drawer.isOpen ? 1 : 0) - drawer.open) * Math.min(1, dt * 7);
-      drawer.drawerObj.position.z = SH.d - 0.01 + drawer.open * 0.4;
-      for (const it of H.items) {
-        it.spin = Math.max(0, (it.spin || 0) - dt * 2);
-        if (!it.held) { it.mesh.position.lerp(it.home, Math.min(1, dt * 10)); it.mesh.rotation.y = 0.3 + it.spin * Math.PI * 2; }
-      }
+      H.updateDrawer(dt);
     };
     return H;
   };
 
   // Seiten für das Buch „Anleitung“
   const GUIDE = TK.GUIDE = [
-    ['Ziel', 'Ritter laufen vom Holztor über den Erdweg zur Burg.', 'Jeder, der ankommt, kostet die Burg Leben.', 'Stell Türme neben den Weg, um sie aufzuhalten.'],
+    ['Ziel', 'Gegner laufen vom Tor über den Weg zu deiner Burg.', 'Jeder, der ankommt, kostet sie Leben.', `Halte ${TK.WAVES} Wellen durch, um die nächste Stufe freizuschalten.`],
     ['Türme', 'Kauf Türme am Regal. Sie landen auf der Ablage am Tisch.', 'Nimm sie dort und stell sie auf ein freies grünes Feld.', 'Zwischen den Wellen kannst du sie auch umstellen.'],
-    ['Turmarten', 'Bogenturm: schnell, gegen einzelne Ritter.', 'Kanonenturm: trifft mehrere auf einmal.', 'Frostturm: bremst die Ritter ab.'],
-    ['Gold', 'Ritter und geschaffte Wellen bringen Gold.', 'Es passt nur eine begrenzte Zahl Türme auf den Tisch.', 'Weitere Turmplätze kaufst du am Tablett oder am Regal.'],
+    ['Turmarten', 'Oben links im Regal: schnell, gegen einzelne Gegner.', 'Oben in der Mitte: langsam, trifft mehrere auf einmal.', 'Oben rechts: bremst die Gegner ab.'],
+    ['Gold', 'Besiegte Gegner und geschaffte Wellen bringen Gold.', 'Es passt nur eine begrenzte Zahl Türme auf den Tisch.', 'Weitere Turmplätze kaufst du am Tablett oder am Regal.'],
   ];
+})();
+
+</script>
+<script>
+// =====================================================================
+//  Eingangshalle = Hauptmenü: ein Portal pro Level, darunter die
+//  Schwierigkeitsstufen. Dazu Steuerungs-Plakat und Einstellungen.
+// =====================================================================
+(function () {
+  const { room, shelf: SH } = TK.CFG;
+  const T = TK.tex, C = T.color;
+  const W = room.w, D = room.d, Ht = room.h;
+
+  // kleine Pixelbilder für die Portale
+  const PICS = {
+    mittelalter(c, R) {
+      R('#8fc4e8', 0, 0, 48, 34); R('#f6e7a8', 38, 4, 5, 5); R('#5f9a4a', 0, 26, 48, 8); R('#4c8040', 0, 22, 14, 5); R('#4c8040', 34, 23, 14, 4);
+      R('#8f8a80', 14, 14, 20, 13); for (let x = 14; x < 34; x += 4) R('#8f8a80', x, 12, 2, 2);
+      for (const x of [11, 32]) { R('#7d786f', x, 9, 5, 18); R('#3d5f8f', x, 6, 5, 3); R('#3d5f8f', x + 1, 4, 3, 2); }
+      R('#4a3020', 21, 19, 6, 8); R('#a97f4f', 22, 27, 4, 7); R('#4a3020', 24, 6, 1, 7); R('#b23a2e', 25, 6, 5, 3);
+    },
+    gegenwart(c, R) {
+      R('#a9c7dc', 0, 0, 48, 34); [[2, 12, 7], [10, 6, 6], [17, 15, 8], [26, 4, 7], [34, 10, 6], [41, 14, 6]].forEach(([x, y, w], i) => {
+        R(['#6b7480', '#566270', '#7d6f66'][i % 3], x, y, w, 26); for (let a = y + 2; a < 27; a += 3) for (let b = x + 1; b < x + w - 1; b += 2) if ((a * b) % 5) R('#ffe9a0', b, a, 1, 1); });
+      R('#4a4c50', 0, 27, 48, 7); for (let x = 2; x < 48; x += 8) R('#e8e3c8', x, 30, 4, 1);
+      R('#5f6b45', 16, 24, 14, 4); R('#4b5638', 19, 21, 7, 3); R('#3a3f46', 26, 22, 8, 1); R('#2b2b30', 15, 28, 16, 2);
+    },
+    zukunft(c, R) {
+      R('#070a18', 0, 0, 48, 34); for (let i = 0; i < 50; i++) R(i % 3 ? '#ffffff' : '#9fd0ff', (i * 29) % 48, (i * 17) % 30, 1, 1);
+      for (let y = -8; y <= 8; y++) { const w = Math.floor(Math.sqrt(64 - y * y)); R(y % 3 ? '#c9764a' : '#a85c3a', 36 - w, 11 + y, w * 2, 1); }
+      R('#2c3344', 0, 28, 48, 6); R('#c6cede', 6, 20, 18, 8); R('#c6cede', 9, 16, 12, 4); R('#56607a', 13, 8, 4, 8); R('#4fe0ff', 6, 23, 18, 1); R('#4fe0ff', 9, 18, 12, 1); R('#ff5a6e', 14, 6, 2, 2); R('#b79bff', 0, 28, 48, 1);
+    },
+  };
+
+  TK.buildLobby = function (scene, S, act) {
+    const H = { hits: [], buttons: [], items: [], signs: [], group: scene };
+    const { addHit, dyn } = TK.uiKit(H);
+    const L = TK.theme.light, fixed = new THREE.Group(); scene.add(fixed);
+    const colliders = [], TM = T.texMat;
+
+    // ---------- Halle ----------
+    TK.box(fixed, W, 0.1, D, 0, -0.1, 0, TM('floorWood'), 1);
+    TK.box(fixed, W, 0.1, D, 0, Ht, 0, TM('ceiling'), 1);
+    for (const s of [-1, 1]) { TK.box(fixed, W, Ht, 0.2, 0, 0, s * (D / 2 + 0.1), TM('wallPine'), 1.5); TK.box(fixed, 0.2, Ht, D, s * (W / 2 + 0.1), 0, 0, TM('wallPine'), 1.5); }
+    for (let z = -D / 2 + 1; z < D / 2; z += 2.2) TK.box(fixed, W, 0.25, 0.3, 0, Ht - 0.25, z, TM('beam'), 2);
+    TK.box(fixed, 9.6, 0.012, 3, 0, 0, -3.4, TM('carpet'), 2); TK.box(fixed, 2, 0.012, 6, 0, 0, 1, TM('carpet'), 2);
+    for (const x of [-5.6, -1.85, 1.85, 5.6]) {
+      TK.box(fixed, 0.5, 0.25, 0.5, x, 0, -D / 2 + 0.35, TM('wallPine'), 3); TK.box(fixed, 0.36, Ht - 0.5, 0.36, x, 0.25, -D / 2 + 0.35, TM('wallPine'), 3); TK.box(fixed, 0.5, 0.25, 0.5, x, Ht - 0.5, -D / 2 + 0.35, TM('wallPine'), 3);
+      colliders.push({ x0: x - 0.25, z0: -D / 2, x1: x + 0.25, z1: -D / 2 + 0.6 });
+    }
+
+    // ---------- Portale ----------
+    dyn(scene, T.sign(3.2, 0.62, 1100, (c, w, h) => {
+      T.board(c, w, h, '#3b2416', '#f2c94c', 12); c.textAlign = 'center'; c.fillStyle = '#f2c94c'; c.font = `700 120px ${T.PIXEL}`; c.fillText('TableKnights', w / 2, 145);
+    }), 0, 3.85, -D / 2 + 0.05);
+    const wz = -D / 2, wood = TM('tableWood');
+    TK.LEVELS.forEach((lv, i) => {
+      const x = (i - 1) * 3.72, pw = 2.6, ph = 1.84, py = 2.38;
+      TK.box(fixed, pw + 0.2, ph + 0.2, 0.08, x, py - ph / 2 - 0.1, wz + 0.04, wood, 2);
+      let hot = false;
+      const pic = dyn(scene, T.sign(pw, ph, 960, (c, w, h) => {
+        const k = w / 48; PICS[lv.id](c, (col, a, b, cw, ch) => { c.fillStyle = col; c.fillRect(Math.round(a * k), Math.round(b * k), Math.ceil(cw * k), Math.ceil(ch * k)); });
+        c.fillStyle = 'rgba(30,18,10,.85)'; c.fillRect(0, h - 130, w, 130);
+        c.textAlign = 'left'; c.fillStyle = '#f2c94c'; c.font = `700 84px ${T.TEXT}`; c.fillText(lv.name, 36, h - 38);
+        c.textAlign = 'right'; c.font = `64px ${T.TEXT}`; const n = TK.settings.done(lv.id);
+        TK.DIFFS.forEach((d, q) => { c.fillStyle = q < n ? '#f2c94c' : '#7a6a55'; c.fillText('\u2605', w - 36 - (TK.DIFFS.length - 1 - q) * 70, h - 42); });
+        if (hot) { c.strokeStyle = '#f2c94c'; c.lineWidth = 24; c.strokeRect(12, 12, w - 24, h - 24); }
+      }, { key: () => TK.settings.done(lv.id) }), x, py, wz + 0.09);
+      const best = () => {                          // zuletzt angefangene, sonst höchste freie Stufe
+        for (let q = TK.DIFFS.length - 1; q >= 0; q--) if (TK.settings.run(lv.id, q)) return q;
+        return Math.min(TK.settings.done(lv.id), TK.DIFFS.length - 1);
+      };
+      addHit(scene, pw, ph, 0.06, x, py, wz + 0.09, { above: 0.79, hint: () => `${lv.name} betreten (${TK.DIFFS[best()].name})`, use: () => act.enter(lv, best()), hover: on => { hot = on; pic.redraw(); } });
+
+      TK.DIFFS.forEach((d, q) => {
+        const bw = 0.84, bx = x + (q - 1) * 0.88, by = 1.02;
+        const open = () => q <= TK.settings.done(lv.id);
+        const line = () => { const r = TK.settings.run(lv.id, q); return !open() ? 'gesperrt' : r ? `weiter ab Welle ${r.next}` : q < TK.settings.done(lv.id) ? 'geschafft' : 'neues Spiel'; };
+        let on = false;
+        TK.box(fixed, bw, 0.46, 0.05, bx, by - 0.23, wz + 0.03, wood, 3);
+        const s = dyn(scene, T.sign(bw - 0.04, 0.42, 460, (c, w, h) => {
+          T.board(c, w, h, open() ? '#e9d8b0' : '#8d8371', on && open() ? '#f2c94c' : '#5b3a1e', on && open() ? 18 : 8);
+          c.textAlign = 'center'; c.fillStyle = open() ? '#2b1a0c' : '#5a4c38'; c.font = `700 74px ${T.TEXT}`; c.fillText(d.name, w / 2, 108);
+          c.font = `40px ${T.TEXT}`; c.fillText(line(), w / 2, 180);
+        }, { key: line }), bx, by, wz + 0.06);
+        addHit(scene, bw, 0.46, 0.05, bx, by, wz + 0.06, { above: 0.79,
+          hint: () => open() ? `${lv.name}, ${d.name}: ${line()}` : `Schaff erst ${TK.WAVES} Wellen auf „${TK.DIFFS[q - 1].name}“.`,
+          use: () => act.enter(lv, q), hover: v => { on = v; s.redraw(); } });
+      });
+    });
+
+    // ---------- Plakat rechts, Kommode mit Einstellungen links ----------
+    const po = TK.poster(H, scene); po.position.set(W / 2, 1.8, -1.2); po.rotation.y = -Math.PI / 2;
+    const k = new THREE.Group(); k.position.set(-W / 2, 0, -1.2); k.rotation.y = Math.PI / 2; scene.add(k);
+    const kb = new THREE.Group(); k.add(kb);
+    const w = SH.w - 0.1, h = 0.32, Dp = SH.d, sw = TM('shelfWood');
+    TK.box(kb, SH.w, 0.45, Dp, 0, 0, Dp / 2, sw, 2); for (const s of [-1, 1]) TK.box(kb, 0.05, 0.85, Dp, s * (SH.w / 2 - 0.025), 0, Dp / 2, sw, 2);
+    TK.box(kb, SH.w, 0.85, 0.05, 0, 0, 0.025, sw, 2); TK.box(kb, SH.w + 0.06, 0.05, Dp + 0.02, 0, 0.82, Dp / 2, sw, 2);
+    TK.bake(kb);
+    const dr = new THREE.Group(); dr.position.set(0, 0.64, Dp); k.add(dr);
+    TK.box(dr, w - 0.01, h, 0.03, 0, -h / 2, 0, sw, 2);
+    for (const s of [-1, 1]) { TK.box(dr, 0.02, h - 0.06, 0.42, s * (w / 2 - 0.02), -h / 2, -0.22, sw, 2); TK.box(dr, 0.07, 0.03, 0.03, s * w * 0.27, 0, 0.025, C(0xd9b23a)); }
+    TK.box(dr, w - 0.04, h - 0.06, 0.02, 0, -h / 2, -0.42, sw, 2); TK.box(dr, w - 0.05, 0.02, 0.42, 0, h / 2 - 0.13, -0.22, TM('crate'), 3);
+    TK.bake(dr);
+    dyn(dr, T.tag(0.6, 0.18, ['Einstellungen']), 0, 0, 0.05);
+    const drawer = { drawerObj: dr };
+    addHit(dr, w, h, 0.04, 0, 0, 0.03, { above: 1.5, hint: () => 'Einstellungen: Schublade auf oder zu', use: () => { drawer.isOpen = !drawer.isOpen; } });
+    TK.fillDrawer(H, drawer, act);
+    colliders.push({ x0: -W / 2, z0: -1.2 - SH.w / 2 - 0.05, x1: -W / 2 + Dp + 0.05, z1: -1.2 + SH.w / 2 + 0.05 });
+    TK.bake(fixed);
+
+    // ---------- Licht (gleich viele Lampen wie in den Levelräumen) ----------
+    scene.add(new THREE.HemisphereLight(L.sky, L.ground, L.hemi), new THREE.AmbientLight(L.sky, 0.25));
+    for (const s of [-1, 1]) { const p = new THREE.PointLight(L.window, 9, 10, 1.4); p.position.set(s * 4.6, 3.6, -2.8); scene.add(p); }
+    const spot = new THREE.SpotLight(L.lamp, 40, 9, 0.9, 0.6, 1.2);
+    spot.position.set(0, Ht - 0.4, 0.5); spot.target.position.set(0, 0.5, -4); spot.castShadow = true;
+    spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0006; spot.shadow.camera.near = 0.3; spot.shadow.camera.far = 9;
+    scene.add(spot, spot.target);
+
+    H.refresh = () => { for (const s of H.signs) s.refresh(); };
+    H.update = dt => H.updateDrawer(dt);
+    return { world: { colliders, tableRects: [], spot }, house: H };
+  };
 })();
 
 </script>
@@ -1340,7 +1786,8 @@ TK.makeWave = function (n) {
   const P = TK.CFG.player, R = TK.CFG.room;
   const TM = TK.tex.texMat;
 
-  TK.Player = function (camera, colliders, tableRects) {
+  TK.Player = function (camera) {
+    let colliders = [], tableRects = [], withTable = [];
     const self = this;
     this.camera = camera;
     this.pos = new THREE.Vector3(0, 0, 3.6);
@@ -1420,7 +1867,10 @@ TK.makeWave = function (n) {
     // wer über den Rand hinausläuft, steigt wieder herunter. floor = Bodenhöhe (weich).
     this.floor = 0; this.onTable = false;
     let push = 0;
-    const withTable = [...colliders, ...tableRects];
+    this.setRoom = function (cols, tables) {
+      colliders = cols; tableRects = tables; withTable = [...cols, ...tables];
+      this.onTable = false; this.floor = 0; push = 0;
+    };
     this.step = function (p, mv, dt, r) {
       p.x += mv.x; p.z += mv.z;
       if (this.onTable) {
@@ -1578,14 +2028,14 @@ TK.makeWave = function (n) {
       ball:  new THREE.BoxGeometry(0.025, 0.025, 0.025),
       ice:   new THREE.BoxGeometry(0.02, 0.02, 0.02),
     };
-    const shotMat = {
-      arrow: TK.tex.color(0x6b4a2b),
-      ball:  TK.tex.color(0x1d1d22),
-      ice:   new THREE.MeshBasicMaterial({ color: 0xbff0ff }),
-    };
+    const shotMat = {};
+    for (const id in TK.TOWERS) {
+      const d = TK.TOWERS[id];
+      shotMat[id] = d.glow ? new THREE.MeshBasicMaterial({ color: d.shot }) : new THREE.MeshLambertMaterial({ color: d.shot });
+    }
     function fire(t, e) {
-      const m = new THREE.Mesh(shotGeo[t.def.projectile], shotMat[t.def.projectile]);
-      m.position.copy(t.pos); m.position.y += (t.def.projectile === 'ball' ? 0.14 : 0.24) * SC;
+      const m = new THREE.Mesh(shotGeo[t.def.projectile], shotMat[t.type]);
+      m.position.copy(t.pos); m.position.y += t.def.muzzle * SC;
       scene.add(m);
       self.shots.push({ m, t, target: e, last: e.pos.clone() });
     }
@@ -1726,7 +2176,7 @@ TK.makeWave = function (n) {
     let height = 0, canTurn = true;
     const head = new THREE.Vector3(), fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), q = new THREE.Quaternion();
     const Y = new THREE.Vector3(0, 1, 0), mv = new THREE.Vector3(), target = new THREE.Vector3();
-    let turnV = 0;
+    let turnV = 0, spawnZ = 0.6;
 
     // ---------- Schild mit Text (Canvas-Textur) ----------
     function board(pw, ph, w, h, order) {
@@ -1823,7 +2273,7 @@ TK.makeWave = function (n) {
         shadowSize(1024);
         player.onTable = false; player.floor = 0; palmK = 0;
         frames = 0; height = 0; vr.active = true;
-        rig.position.set(0, 0, 2.45); rig.rotation.set(0, 0, 0);
+        rig.position.set(0, 0, spawnZ); rig.rotation.set(0, 0, 0);
         o.onStart();
       } catch (e) {
         console.error(e);
@@ -1833,7 +2283,7 @@ TK.makeWave = function (n) {
       }
     };
     function shadowSize(n) {
-      const sh = o.spot.shadow;
+      const sh = o.spot().shadow;
       sh.mapSize.set(n, n);
       if (sh.map) { sh.map.dispose(); sh.map = null; }
     }
@@ -1847,7 +2297,7 @@ TK.makeWave = function (n) {
     function paintStats(S, max) {
       const { g } = stats;
       plate(stats, '#3b2416', '#f2c94c');
-      [['Gold', S.gold], ['Burg', S.hp + ' / ' + max], ['Welle', S.active ? S.wave + ' läuft' : S.next], ['Türme', S.placed + ' / ' + S.slots]].forEach(([k, v], i) => {
+      [['Gold', S.gold], ['Burg', S.hp + ' / ' + max], ['Welle', (S.active ? S.wave : S.next) + ' / ' + TK.WAVES], ['Türme', S.placed + ' / ' + S.slots]].forEach(([k, v], i) => {
         const y = 78 + i * 70;
         g.font = '50px ' + TEXT; g.textAlign = 'left'; g.fillStyle = '#efe1bf'; g.fillText(k, 34, y);
         g.font = '700 50px ' + TEXT; g.textAlign = 'right'; g.fillStyle = '#f2c94c'; g.fillText(v, 478, y);
@@ -1862,7 +2312,7 @@ TK.makeWave = function (n) {
     function updatePalm(dt) {
       const side = TK.settings.factor('palm') ? 'right' : 'left', h = byside(side);
       let see = false;
-      if (h && !h.grab) {
+      if (h && !h.grab && state.level) {
         // x-Achse des Griffs zeigt bei der linken Hand aus der Handfläche heraus, rechts umgekehrt
         palm.set(side === 'left' ? 1 : -1, 0, 0).transformDirection(h.grip.matrixWorld);
         handPos.setFromMatrixPosition(h.grip.matrixWorld);
@@ -1899,8 +2349,8 @@ TK.makeWave = function (n) {
         tmp.subVectors(hitPoint, head);
         const d = Math.min(tmp.length() * 0.8, 1.6);
         hint.mesh.position.copy(head).addScaledVector(tmp.normalize(), d);
-        // bei Regal und Wandbildern darüber, damit kein Name verdeckt wird
-        if (above != null) hint.mesh.position.y = head.y + (above - head.y) * d / hitPoint.distanceTo(head) + 0.09 * d;
+        // bei Regal und Wandbildern darüber (above < 1: darunter), damit kein Name verdeckt wird
+        if (above != null) hint.mesh.position.y = head.y + (above - head.y) * d / hitPoint.distanceTo(head) + (above < 1 ? -0.1 : 0.09) * d;
         else hint.mesh.position.y += d * 0.17;
         hint.mesh.scale.setScalar(d);
         hint.mesh.lookAt(head);
@@ -1969,6 +2419,10 @@ TK.makeWave = function (n) {
       fwd.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(q));
     }
 
+    vr.spawn = z => { spawnZ = z; turnV = 0; if (vr.active) frames = 0; };
+    vr.roomChanged = () => { if (vr.active) shadowSize(1024); else drawStats = null; };
+    vr.dropAll = () => { for (const h of hands) h.grab = h.poke = h.near = null; hint.mesh.visible = false; hintText = ''; };
+
     // ---------- pro Bild ----------
     vr.update = function (dt) {
       frames++;
@@ -1976,7 +2430,7 @@ TK.makeWave = function (n) {
       if (frames < 4) return;
       if (frames === 4) {                            // Startplatz vor dem Tisch, Blick zum Regal
         turn(-Math.atan2(-fwd.x, -fwd.z));
-        rig.position.x -= head.x; rig.position.z += 2.45 - head.z;
+        rig.position.x -= head.x; rig.position.z += spawnZ - head.z;
         readHead();
       }
       for (const h of hands) {
@@ -2060,10 +2514,10 @@ TK.makeWave = function (n) {
   const $ = id => document.getElementById(id);
 
   // ---------- Spielzustand ----------
-  // next = gewählte Welle, cleared = höchste geschaffte Welle in diesem Spiel,
+  // level = null in der Eingangshalle, next = gewählte Welle, cleared = höchste geschaffte Welle in diesem Spiel,
   // slots = erlaubte Türme auf dem Tisch, page = aufgeschlagene Anleitungsseite
   const S = TK.state = { gold: 0, hp: 0, wave: 0, next: 1, cleared: 0, active: false, queue: [], timer: 0, speed: 1, goldMul: 1,
-    slots: TK.SLOTS.start, placed: 0, frozen: false, over: false, page: null, mode: 'title', mouseCarry: null };
+    level: null, diff: 0, won: false, slots: TK.SLOTS.start, placed: 0, frozen: false, over: false, page: null, mode: 'title', mouseCarry: null };
   TK.slotPrice = () => S.slots >= TK.SLOTS.max ? 'ausgebaut' : TK.SLOTS.cost(S.slots) + ' Gold';
 
   // ---------- Renderer & Szene ----------
@@ -2074,67 +2528,138 @@ TK.makeWave = function (n) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.autoClear = false;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x2a1d14);
-  scene.fog = new THREE.Fog(0x2a1d14, 12, 22);
+  scene.background = new THREE.Color();
+  scene.fog = new THREE.Fog(0, 14, 26);
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
   const rig = new THREE.Group();        // in VR: Standpunkt des Spielers, die Kamera ist der Kopf
   rig.add(camera); scene.add(rig);
 
-  const world = TK.buildWorld(scene);
-  const shelf = TK.buildShelf(scene);
-  TK.bake(scene, [world.felt, shelf.group]);
-  B.build(scene); B.setMap(TK.MAPS[0]);
-  const house = TK.buildHouse(scene, shelf, S, {
+  // ---------- Räume: Eingangshalle oder Levelraum ----------
+  const NO_SHELF = { slots: [], hitMeshes: [] };
+  const NO_COMBAT = { all: [], towers: [], enemies: [], update() {}, clear() {}, puff() {} };
+  let roomG = null, world, shelf = NO_SHELF, house, combat = NO_COMBAT, hitMeshes = [];
+  const player = new TK.Player(camera);
+  const act = {
     wave: () => startWave(), prev: () => chooseWave(-1), next: () => chooseWave(1), speed: () => toggleSpeed(), freeze: () => freeze(),
-    slot: () => buySlot(), map: m => chooseMap(m), setting: k => applySetting(k), toBench: () => mouseDrop({ bench: true }), sellMouse: () => mouseDrop({ sell: true }),
-    sellValue: t => Math.floor(t.spent * CFG.game.sellFactor),
-  });
-  const player = new TK.Player(camera, [...world.colliders, shelf.collider], world.tableRects);
-  player.pos.z = 2.9;
-
-  const combat = new TK.Combat(scene, S, {
-    onKill: () => updateHud(),
-    onReach: e => {
-      S.hp = Math.max(0, S.hp - e.def.dmg);
-      flash();
-      if (S.hp <= 0) gameOver();
-      updateHud();
+    slot: () => buySlot(), setting: k => applySetting(k), toBench: () => mouseDrop({ bench: true }), sellMouse: () => mouseDrop({ sell: true }),
+    sellValue: t => Math.floor(t.spent * CFG.game.sellFactor), era: () => TK.ERAS[S.level.era],
+    enter: (lv, diff) => {
+      if (diff > SET.done(lv.id)) return toast(`Schaff erst ${TK.WAVES} Wellen auf „${TK.DIFFS[diff - 1].name}“.`);
+      fade(() => loadRoom(lv, diff));
     },
-  });
+    leave: () => {
+      if (S.active && !sure('leave', 'Nochmal drücken: Die laufende Welle beginnt dann später von vorn.')) return;
+      if (!S.active) saveRun();
+      fade(() => loadRoom(null));
+    },
+  };
+
+  function loadRoom(level, diff = 0) {
+    for (const k in carries) { if (carries[k].item) carries[k].item.held = false; delete carries[k]; }
+    S.mouseCarry = null; showMouseCarry(null); vr.dropAll();
+    if (roomG) TK.disposeRoom(roomG);
+    lastUi = lastSlot = hover = null; bench.fill(null);
+    S.level = level; S.diff = diff; S.page = null;
+    TK.setEra(level && level.era);
+    scene.background.set(TK.theme.bg); scene.fog.color.set(TK.theme.bg);
+    roomG = new THREE.Group(); scene.add(roomG);
+    if (level) {
+      world = TK.buildWorld(roomG);
+      shelf = TK.buildShelf(roomG);
+      TK.bake(roomG, [world.felt, shelf.group]);
+      B.build(roomG); B.setMap(level);
+      house = TK.buildHouse(roomG, shelf, S, act);
+      combat = new TK.Combat(roomG, S, {
+        onKill: () => updateHud(),
+        onReach: e => {
+          S.hp = Math.max(0, S.hp - e.def.dmg);
+          flash();
+          if (S.hp <= 0 && !S.over) gameOver();
+          updateHud();
+        },
+      });
+      player.setRoom([...world.colliders, shelf.collider], world.tableRects);
+    } else {
+      shelf = NO_SHELF; combat = NO_COMBAT;
+      ({ world, house } = TK.buildLobby(roomG, S, act));
+      player.setRoom(world.colliders, []);
+    }
+    hitMeshes = [...shelf.hitMeshes, ...house.hits];
+    applySetting('shadow'); vr.roomChanged();
+    player.pos.set(0, 0, level ? 2.9 : 1.2); player.yaw = 0; player.pitch = level ? -0.35 : 0.02;
+    vr.spawn(level ? 2.45 : 0.6);
+    $('stats').hidden = !level;
+    if (level) newGame(SET.run(level.id, diff));
+    else Object.assign(S, { active: false, over: false, won: false, frozen: false });
+    updateHud();
+  }
+
+  // Schwarzblende: das Bild wird dunkel, dann wird der Raum getauscht
+  const veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false }));
+  veil.renderOrder = 999; veil.visible = false; veil.frustumCulled = false; camera.add(veil);
+  let fading = null;
+  function fade(fn) { if (!fading) fading = { fn, k: 0 }; }
+  function updateFade(dt) {
+    if (!fading) return;
+    const f = fading;
+    f.k += dt * (f.fn ? 4 : 2.5);
+    if (f.fn && f.k > 1.1) { const fn = f.fn; f.fn = null; f.k = 0; fn(); }
+    veil.material.opacity = Math.max(0, Math.min(1, f.fn ? f.k : 1.2 - f.k));
+    veil.visible = true;
+    if (!f.fn && f.k > 1.2) { fading = null; veil.visible = false; }
+  }
 
   const vr = TK.buildVR({
-    renderer, scene, camera, rig, player, spot: world.spot, state: S,
-    use: () => { updateHover(); useAction(); },
+    renderer, scene, camera, rig, player, spot: () => world.spot, state: S,
+    use: () => { if (!fading) { updateHover(); useAction(); } },
     wave: () => startWave(), speed: () => toggleSpeed(), freeze: () => freeze(),
     near: p => { const t = nearest(p); return t && (t.tower || t.item); },
     grab: (hand, p) => grab(hand, p), carry: (hand, p) => moveCarry(hand, p), release: (hand, p) => letGo(hand, p),
     poke: p => pokeButton(p),
-    onStart: () => { if (document.pointerLockElement) document.exitPointerLock(); mouseDrop(null); if (S.mode === 'title') newGame(); resume(); },
+    onStart: () => { if (document.pointerLockElement) document.exitPointerLock(); mouseDrop(null); resume(); },
     onEnd: () => { resize(); showPanel('pause'); },
   });
 
-  function newGame() {
-    for (const k in carries) delete carries[k];
-    showMouseCarry(null);
+  // Spielstand: wird zwischen den Wellen gespeichert
+  function saveRun() {
+    if (!S.level || S.over) return;
+    SET.setRun(S.level.id, S.diff, !S.cleared && !combat.all.length ? null : {
+      gold: S.gold, hp: S.hp, next: S.next, cleared: S.cleared, slots: S.slots,
+      towers: combat.towers.map(t => [t.type, t.c, t.r]),
+      bench: combat.all.filter(t => !t.placed).map(t => t.type),
+    });
+  }
+  function newGame(run) {
+    for (const k in carries) if (carries[k].t) delete carries[k];
+    S.mouseCarry = null; showMouseCarry(null);
     combat.clear(); bench.fill(null);
-    Object.assign(S, { gold: B.map.startGold, goldMul: B.map.goldMul, hp: CFG.game.castleHP, wave: 0, next: 1, cleared: 0, active: false, queue: [], timer: 0,
-      slots: TK.SLOTS.start, frozen: false, over: false });
+    const d = TK.DIFFS[S.diff];
+    Object.assign(S, { gold: d.startGold, goldMul: d.gold, hp: CFG.game.castleHP, wave: 0, next: 1, cleared: 0, active: false, queue: [], timer: 0,
+      slots: TK.SLOTS.start, frozen: false, over: false, won: false });
+    if (run) {
+      Object.assign(S, { gold: run.gold, hp: run.hp, next: run.next, cleared: run.cleared, slots: run.slots, wave: run.cleared });
+      for (const [type, c, r] of run.towers) if (TK.TOWERS[type] && B.canBuild(c, r)) combat.place(combat.makeTower(type), c, r);
+      run.bench.slice(0, bench.length).forEach((type, i) => { const t = combat.makeTower(type); bench[i] = t; house.benchPos(i, t.mesh.position); });
+      toast(`Weiter bei Welle ${S.next}.`);
+    } else SET.setRun(S.level.id, S.diff, null);
     updateHud();
   }
 
   // ---------- Wellen ----------
   function startWave() {
+    if (!S.level || fading) return;
     if (S.over) { newGame(); return toast('Neues Spiel!'); }
     if (S.active) return toast('Die Welle läuft noch!');
+    saveRun();
     S.wave = S.next; S.active = true; S.timer = 0.5; S.frozen = false;
-    S.goldMul = B.map.goldMul * (S.wave <= S.cleared ? 0.5 : 1);      // Wiederholen bringt halbes Gold
-    S.queue = TK.makeWave(S.wave);
+    S.goldMul = TK.DIFFS[S.diff].gold * (S.wave <= S.cleared ? 0.5 : 1);      // Wiederholen bringt halbes Gold
+    S.queue = TK.makeWave(S.wave, TK.DIFFS[S.diff]);
     banner('Welle ' + S.wave);
     updateHud();
   }
   function chooseWave(d) {
     if (S.active) return toast('Die Welle läuft noch!');
-    const n = Math.max(1, Math.min(S.cleared + 1, S.next + d));
+    const n = Math.max(1, Math.min(S.cleared + 1, TK.WAVES, S.next + d));
     if (n === S.next) toast(d > 0 ? 'Schaff erst Welle ' + n + '.' : 'Das ist schon die erste Welle.');
     S.next = n; updateHud();
   }
@@ -2151,17 +2676,24 @@ TK.makeWave = function (n) {
       S.active = false;
       const bonus = Math.round((20 + S.wave * 5) * (S.wave <= S.cleared ? 0.5 : 1));
       S.gold += bonus;
-      S.cleared = Math.max(S.cleared, S.wave); S.next = S.wave + 1;
-      SET.setBest(B.map.id, S.wave);
-      toast(`Welle ${S.wave} geschafft! +${bonus} Gold`);
+      S.cleared = Math.max(S.cleared, S.wave); S.next = Math.min(TK.WAVES, S.wave + 1);
+      if (S.wave === TK.WAVES) win();
+      else { toast(`Welle ${S.wave} geschafft! +${bonus} Gold`); saveRun(); }
       updateHud();
     }
   }
-  function toggleSpeed() { S.speed = S.speed === 1 ? 2 : 1; toast('Tempo x' + S.speed); updateHud(); }
-  function freeze() { if (S.over) return; S.frozen = !S.frozen; toast(S.frozen ? 'Pause' : 'Weiter geht’s!'); updateHud(); }
+  function win() {
+    S.over = S.won = true;
+    SET.finish(S.level.id, S.diff); SET.setRun(S.level.id, S.diff, null);
+    const n = TK.DIFFS[S.diff + 1];
+    banner('Geschafft!'); if (n) setTimeout(() => toast(`„${n.name}“ ist jetzt freigeschaltet.`), 2300);
+  }
+  function toggleSpeed() { if (!S.level) return; S.speed = S.speed === 1 ? 2 : 1; toast('Tempo x' + S.speed); updateHud(); }
+  function freeze() { if (S.over || !S.level) return; S.frozen = !S.frozen; toast(S.frozen ? 'Pause' : 'Weiter geht’s!'); updateHud(); }
   function gameOver() {
     S.over = true; S.active = false; S.queue = [];
-    banner('Die Burg ist gefallen');
+    SET.setRun(S.level.id, S.diff, null);
+    banner('Niederlage');
   }
 
   // ---------- Kaufen ----------
@@ -2303,13 +2835,12 @@ TK.makeWave = function (n) {
   const center = new THREE.Vector2(0, 0);
   let lastHit = null;
   let hover = null;          // { ui } | { slot } | { tower } | { cell }
-  const hitMeshes = [...shelf.hitMeshes, ...house.hits];
 
   function pick() {
     if (vr.active) { if (vr.busy || !vr.aim(ray)) return null; } else { ray.setFromCamera(center, camera); ray.far = CFG.player.reach; }
     const open = house.drawer.open > 0.5;
     const list = hitMeshes.filter(m => open || !house.items.some(i => i.hit === m));
-    const hits = ray.intersectObjects([...list, world.felt, ...combat.all.filter(t => !t.hidden).map(t => t.hit)], false);
+    const hits = ray.intersectObjects([...list, ...(world.felt ? [world.felt] : []), ...combat.all.filter(t => !t.hidden).map(t => t.hit)], false);
     if (!hits.length) return null;
     const h = hits[0], u = h.object.userData;
     lastHit = h;
@@ -2333,7 +2864,7 @@ TK.makeWave = function (n) {
 
   let lastUi = null, lastSlot = null;
   function updateHover() {
-    B.hideHelpers();
+    if (S.level) B.hideHelpers();
     lastHit = null;
     hover = pick();
     const ui = hover && hover.ui, slot = hover && hover.slot;
@@ -2350,7 +2881,7 @@ TK.makeWave = function (n) {
       if (slot.item) slot.item.rotation.y += 0.02;
     } else if (ui) {
       hint = ui.hint();
-      if (lastHit.point.z < -4) above = Math.max(lastHit.point.y, 2.35) + 0.45;
+      if (ui.above) above = ui.above; else if (lastHit.point.z < -4) above = Math.max(lastHit.point.y, 2.35) + 0.45;
     } else if (hover) {
       const { cell, tower } = hover;
       if (mc) {
@@ -2405,14 +2936,7 @@ TK.makeWave = function (n) {
     ask = what; askT = performance.now(); toast(msg);
     return false;
   }
-  function chooseMap(m) {
-    if (m === B.map) return toast(m.name + ' liegt schon auf dem Tisch.');
-    if (!sure(m.id, `Nochmal drücken: neues Spiel auf „${m.name}“.`)) return;
-    combat.clear(); B.setMap(m); newGame();
-    toast('Neue Karte: ' + m.name);
-  }
   function applySetting(k) { if (k === 'shadow') world.spot.castShadow = !!SET.factor('shadow'); }
-  applySetting('shadow');
 
   // ---------- Maus & Pointer-Lock (mit Ersatz, falls gesperrt) ----------
   let locked = false, everLocked = false, dragMode = false, drag = null;
@@ -2480,10 +3004,11 @@ TK.makeWave = function (n) {
 
   // ---------- HUD ----------
   function updateHud() {
+    if (!house) return;
     S.placed = combat.towers.length;
     $('gold').textContent = S.gold;
     $('hp').textContent = S.hp + ' / ' + CFG.game.castleHP;
-    $('wave').textContent = S.active ? S.wave + ' (läuft)' : S.next;
+    $('wave').textContent = (S.active ? S.wave : S.next) + ' / ' + TK.WAVES;
     $('towers').textContent = S.placed + ' / ' + S.slots;
     $('speed').textContent = 'x' + S.speed;
     $('hpbar').style.width = (S.hp / CFG.game.castleHP * 100) + '%';
@@ -2535,7 +3060,7 @@ TK.makeWave = function (n) {
       t.mesh.position.lerpVectors(f.from, f.to, e); t.mesh.position.y += Math.sin(e * Math.PI) * 0.35;
       if (f.k >= 1) t.fly = null;
     }
-    house.update(dt);
+    house.update(dt); updateFade(dt);
     for (const s of shelf.slots) if (s.drawerObj && s !== house.drawer) {
       const o = s.drawerObj.userData.open || 0;
       s.drawerObj.position.z = CFG.shelf.d - 0.01 + o * 0.18;
@@ -2545,10 +3070,10 @@ TK.makeWave = function (n) {
     renderer.render(scene, camera);
     if (S.mode === 'play' && !vr.active) { renderer.clearDepth(); renderer.render(player.armScene, player.armCam); }
   }
-  newGame();
+  loadRoom(null);
   renderer.setAnimationLoop(loop);
   $('loading').remove();
-  TK.debug = { vr, renderer, rig, scene, camera, player, combat, S, shelf, house, bench, carries, startWave, updateWaves, updateHover, useAction, useSlot, buySlot, chooseMap, newGame, getHover: () => hover };
+  TK.debug = { get combat() { return combat; }, get shelf() { return shelf; }, get house() { return house; }, get world() { return world; }, get fading() { return !!fading; }, vr, renderer, rig, scene, camera, player, S, bench, carries, startWave, updateWaves, updateHover, useAction, useSlot, buySlot, act, loadRoom, newGame, getHover: () => hover };
 })();
 
 </script>
