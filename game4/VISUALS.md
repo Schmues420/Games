@@ -1,3 +1,22 @@
+# Stand vom 29.12.2026, Abend: Startbildschirm, Handmenü, Fähigkeiten
+
+Spielt online unter https://schmues420.github.io/Games/game4/. Wo der ältere Abschnitt darunter etwas anderes sagt, gilt dieser hier.
+
+## Neu
+
+- **Startbildschirm statt Eingangshalle.** `js/lobby.js` ist gelöscht, neu ist `js/start.js`. `TK.pick` hält Welt, Stufe und Seite, `TK.buildStart` baut Raum und VR-Tafel, `TK.startHtml` das Menü am Bildschirm. Zuletzt gespielte Welt: `TK.settings.last`.
+- **Handmenü** (`handModel` in `main.js`): Reiter Welle, Türme, Fähigkeiten, dazu Einstellungen, Neu beginnen und Startmenü. Die Geldtafel gibt es nicht mehr.
+- **Fähigkeiten** (`TK.SKILLS`): Schlag, Frost, Feld, Antrieb, je drei Stufen. Kauf in der Basis, gewirkt vom Tischrand. Zustand in `S.base.skills` und `S.cd`, Ausführung in `combat.arsenal.skill`. Der Notschlag ist weg, alte Spielstände bekommen dafür Stufe 1 der ersten Fähigkeit.
+- **Sterne** über jedem Turm (`js/stars.js`): Zahl = Stufe, rosa oder blau = Spezialisierung. Höhe kommt aus `t.top`.
+- **Rückfragen** über `askFirst(...)` beim Verkaufen, Neubeginnen und Verlassen einer laufenden Welle. „Ja“ reagiert erst nach einer Sekunde. Ein Turm in der Verkaufskiste geht bis zur Antwort zurück an seinen Platz.
+- **Türme einschießen** (`launch`, `updateSlam`): jeder Turm fliegt, auch wenn man ihn direkt über dem Feld loslässt. Effekte `shot`, `trail`, `slam`, Töne `shoot`, `slam`.
+
+## Offen
+
+Alles ist nur im Browser und mit einer simulierten Quest 3 geprüft, nicht mit der echten Brille. Die Fähigkeiten sind in der Balance unten nicht eingerechnet.
+
+---
+
 # Stand vom 29.12.2026, spät: Upgrades, Basis-Menü, selbst fliegen
 
 Der Nutzer hat wieder Mechanik direkt bei mir beauftragt. Bitte ab diesem Stand weiterarbeiten.

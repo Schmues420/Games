@@ -61,6 +61,18 @@ button:hover{background:#6c4629}button:focus-visible{outline:3px solid var(--gol
 #dragnote{font-size:14px;background:#d6c49a;padding:6px 10px;margin-top:12px}
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:#1a110b;font-size:22px}
 @media(max-width:600px){.panel{padding:18px}.panel h1{font-size:36px}#stats{font-size:14px;min-width:0}#hint{font-size:14px}}
+/* Startbildschirm: Menü links, das Modell der Welt dreht sich rechts */
+#overlay.title{place-items:center start;padding:24px 4vw}
+.start{max-width:640px}.start h3{font-size:19px;margin:14px 0 8px}.start .btns{margin-top:20px}.start .btns button{flex:1 1 38%}
+.worlds,.diffs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.two{grid-template-columns:repeat(2,1fr)}
+.start #start button{padding:8px;display:grid;gap:2px;justify-items:center;font-size:18px;text-align:center}
+.start #start .world{padding:0 0 8px;overflow:hidden}.world canvas{width:100%;display:block;image-rendering:pixelated}
+.start small{font-size:14px;font-weight:400}.stars i{font-style:normal;color:#2b170c}.stars i.on{color:#ffcf5a}
+.start #start .sel{outline:4px solid #ffcf5a;outline-offset:0}.start button:disabled{filter:grayscale(.8) brightness(.7);cursor:not-allowed}
+button.go{background:linear-gradient(#5f9a3c,#33611e)!important}.start button:focus-visible{outline:4px solid #fff6dc;outline-offset:2px}
+@media(max-width:600px){.panel.start h1{font-size:36px}.start #start button{font-size:14px}.start #start small{font-size:12px}}
+@media(max-height:700px){.start{padding:16px 28px!important}.panel.start h1{font-size:34px}.start h3{margin:8px 0 5px}.start .btns{margin-top:12px}.world canvas{aspect-ratio:48/24;object-fit:cover}}
+@media(max-aspect-ratio:5/4){#overlay.title{place-items:end center;padding:10px}.start .btns{gap:8px}.start button{font-size:16px;padding:8px 12px}}
 </style>
 </head>
 <body>
@@ -83,16 +95,16 @@ button:hover{background:#6c4629}button:focus-visible{outline:3px solid var(--gol
 <div id="flash" class="hud"></div>
 
 <div id="overlay">
-  <div class="panel" data-panel="title">
+  <div class="panel start" data-panel="title">
     <h1>TableKnights</h1>
-    <p>Verteidige deine Burg auf dem Spieltisch, vom Mittelalter bis in die Zukunft. In der Eingangshalle wählst du Level und Schwierigkeit.</p>
-    <div class="btns"><button data-play>Spielen</button><button data-vr hidden>In VR spielen</button></div>
+    <div id="start"></div>
+    <div class="btns"><button class="go" data-main data-play>Spielen</button><button class="go" data-main data-vr hidden>In VR spielen</button><button data-main data-page="set">Einstellungen</button><button data-main data-page="help">Anleitung</button><button class="go" data-back data-page="main" hidden>Zurück</button></div>
     <p id="vrnote" hidden></p>
     <div id="dragnote" hidden>Die Maus kann hier nicht eingefangen werden: Schau dich mit gedrückter linker Maustaste um, ein kurzer Klick benutzt. Pfeiltasten drehen ebenfalls.</div>
   </div>
   <div class="panel" data-panel="pause" hidden>
     <h2>Pause</h2>
-    <div class="btns"><button data-play>Weiterspielen</button><button data-vr hidden>In VR spielen</button></div>
+    <div class="btns"><button data-play>Weiterspielen</button><button data-vr hidden>In VR spielen</button><button data-home>Zum Startmenü</button></div>
   </div>
 </div>
 
@@ -284,10 +296,17 @@ TK.AIMS = ['Erster', 'Letzter', 'Stärkster', 'Nächster'];
 TK.BASE = {
   craft: 450,                                      // eigener Flieger zum Einsteigen
   treasury: [120, 220, 360], treasuryGain: 0.12,   // je Stufe +12 % Gold
-  strike: 260, strikeTime: 55,                     // Notschlag: Ladezeit in Sekunden
   repair: n => 50 + n * 25, repairHp: 4,           // n = schon gekaufte Reparaturen
   interest: 0.05, interestMax: 40,                 // Zinsen am Wellenende
   autoPause: 7,                                    // Automatik: Sekunden bis zur nächsten Welle
+};
+// Fähigkeiten des Spielers: in der Basis gekauft (Stufe 1 bis 3), vom Tischrand aus gewirkt.
+// cost und Werte je Stufe, cd = Ladezeit in Sekunden, r = Radius. dmg wächst mit den Lebenspunkten der Welle
+TK.SKILLS = {
+  strike: { cost: [180, 240, 340], cd: 40, r: [0.34, 0.38, 0.43], dmg: [20, 30, 44], names: { mittelalter: 'Meteor', gegenwart: 'Luftschlag', zukunft: 'Orbitalstrahl' }, desc: 'großer Schaden im Zielkreis', color: { mittelalter: 0xff8a2a, gegenwart: 0xffd070, zukunft: 0x4fe0ff } },
+  freeze: { cost: [140, 190, 270], cd: 35, r: [0.40, 0.46, 0.52], time: [2.4, 3.3, 4.4], names: { mittelalter: 'Frostzauber', gegenwart: 'Kältebombe', zukunft: 'Stasisfeld' }, desc: 'friert Gegner im Kreis ein', color: { mittelalter: 0x8fe2ff, gegenwart: 0xbfefff, zukunft: 0x7ab8ff } },
+  zone:   { cost: [160, 210, 300], cd: 30, r: [0.24, 0.27, 0.31], time: [8, 10, 12], dmg: [1.0, 1.5, 2.2], names: { mittelalter: 'Dornenfeld', gegenwart: 'Stacheldraht', zukunft: 'Plasmafeld' }, desc: 'bremst und verletzt, bleibt liegen', color: { mittelalter: 0x7ac04a, gegenwart: 0xd0b070, zukunft: 0xc070ff } },
+  boost:  { cost: [150, 200, 290], cd: 45, r: [0.65, 0.80, 1.0], time: [8, 10, 13], rate: 1.6, names: { mittelalter: 'Kriegstrommel', gegenwart: 'Feuerbefehl', zukunft: 'Übertaktung' }, desc: 'Türme im Kreis schießen 60 % schneller', color: { mittelalter: 0xffc83a, gegenwart: 0xffa040, zukunft: 0x5affa0 } },
 };
 // Der eigene Flieger. Bewusst schwächer als ausgebaute Türme. grow = mehr Schaden pro Welle
 TK.CRAFT = {
@@ -443,7 +462,7 @@ TK.CRAFT = {
   });
   T.parkett = planks(0xa8743f, 4, 0.14);
   T.marble = make(32, (g, s) => { noise(g, s, 0xd8d0c2, 0.05); g.fillStyle = shade(0x6b5a4a, 1); g.fillRect(0, 0, 16, 16); g.fillRect(16, 16, 16, 16); lines(g, s, 0x3a3028, 1, 16); });
-  // ---- Eingangshalle ----
+  // ---- Startbildschirm ----
   T.carpet = make(16, (g, s) => { noise(g, s, 0x7a2430, 0.12); });
 
   // Haut und Ärmel für die Spielerarme
@@ -639,7 +658,7 @@ TK.disposeRoom = function (root) {
     pose:     { name: 'Augenhöhe', model: 'stool', values: [['Stehen', 1], ['wie echt', 0]], std: 0 },
     sound:    { name: 'Ton', model: 'horn', values: [['laut', 1], ['leise', 0.35], ['aus', 0]], std: 0 },
     shadow:   { name: 'Schatten', model: 'lantern', values: [['an', 1], ['aus', 0]], std: 0 },
-    palm:     { name: 'Geldtafel', model: 'glove', values: [['linke Hand', 0], ['rechte Hand', 1]], std: 0 },
+    palm:     { name: 'Handmenü', model: 'glove', values: [['linke Hand', 0], ['rechte Hand', 1]], std: 0 },
   };
   delete data.set.pose; delete data.height;       // jeder Start beginnt im Stehen
   const idx = k => { const i = data.set[k]; return DEF[k].values[i] ? i : DEF[k].std; };
@@ -652,6 +671,8 @@ TK.disposeRoom = function (root) {
     get height() { return data.height || 0; },
     set height(v) { data.height = Math.max(-0.7, Math.min(1.4, v)); },
     save,
+    // zuletzt gespielte Welt, für den Startbildschirm
+    get last() { return data.last; }, set last(v) { data.last = v; save(); },
     // done = Zahl der geschafften Schwierigkeitsstufen je Level, runs = angefangene Spiele
     done: id => data.done[id] || 0,
     finish(id, diff) { data.done[id] = Math.max(data.done[id] || 0, diff + 1); save(); },
@@ -666,7 +687,7 @@ TK.disposeRoom = function (root) {
 //  SOUNDS. Alles wird beim Start ausgerechnet, es gibt keine Audiodateien.
 //  TK.sound.play(name, ort, laut, tempo)   einmal abspielen, ort = Weltposition oder nichts
 //  TK.sound.hum(kanal, name, ort, laut)    Dauerton, jedes Bild aufrufen, sonst blendet er aus
-//  TK.sound.room(zeitalter)                Klangkulisse des Raums, null = Eingangshalle
+//  TK.sound.room(zeitalter)                Klangkulisse des Raums, null = Startbildschirm
 //  Neuer Sound: Eintrag in S (kurz) oder LOOPS (Dauerton). Lautstärke steht in der Schublade ("Ton").
 // =====================================================================
 (function () {
@@ -724,6 +745,9 @@ TK.disposeRoom = function (root) {
     sell:    make(0.80, 0.46, ...[0, 0.06, 0.13, 0.19, 0.27, 0.36].map((t, i) => metal([2300 + i * 190, 3500 + i * 130, 5600], 0.07, 0.8 - i * 0.06, t)), noise('bp', 600, 300, 0.05, 0.002, 0.05, 0.7)),
     grab:    make(0.22, 0.36, noise('bp', 700, 1700, 0.06, 0.02, 0.04, 1, 1.2), tone('sin', 210, 330, 0.05, 0.002, 0.04, 0.6)),
     launch:  make(0.80, 0.50, noise('bp', 500, 2300, 0.16, 0.07, 0.20, 1.5, 1.5), noise('lp', 300, 700, 0.2, 0.03, 0.16, 0.8), tone('sin', 120, 420, 0.25, 0.02, 0.16, 0.5)),
+    // Turm einschießen: Abschuss und Einschlag
+    shoot:   make(1.00, 0.80, boomL(58, 0.17, 1), noise('hp', 1400, 900, 0.05, 0.0005, 0.035, 0.7), noise('bp', 420, 2100, 0.22, 0.05, 0.24, 1.3, 1.4, 0.04)),
+    slam:    make(1.70, 0.98, boomL(36, 0.46, 1), boomL(66, 0.20, 0.8, 0.008), noise('hp', 1800, 700, 0.04, 0.0004, 0.03, 0.8), noise('lp', 620, 80, 0.4, 0.01, 0.42, 0.7), crackle(170, 0.45, 0.8, 1300), ...[0.16, 0.24, 0.35, 0.50].map((t, i) => noise('bp', 1200 + i * 400, 700, 0.02, 0.0008, 0.016, 0.35, 1, t))),
     place:   make(0.85, 0.80, boomL(82, 0.13, 1), noise('bp', 1300, 380, 0.03, 0.001, 0.05, 1.1), noise('lp', 900, 300, 0.12, 0.02, 0.18, 0.45, 0.8, 0.03), ...[0.10, 0.16, 0.21, 0.29].map((t, i) => noise('bp', 1500 + i * 500, 900, 0.02, 0.0008, 0.012, 0.32, 1.6, t))),
 
     menu:    make(0.30, 0.34, notes([523, 784], 0.05, 0.07, 1), noise('bp', 1600, 2600, 0.05, 0.01, 0.04, 0.5)),
@@ -732,6 +756,10 @@ TK.disposeRoom = function (root) {
     heal:    make(0.60, 0.18, notes([880, 1109, 1319], 0.07, 0.14, 1, 'sin')),
     boss:    make(2.40, 0.72, horn(73.4, 0, 0.9, 1, 4), horn(77.8, 0.95, 1.1, 1, 4), boomL(42, 0.5, 1), boomL(42, 0.6, 1, 0.95), noise('lp', 260, 120, 0.5, 0.1, 0.9, 0.6)),
     interest: make(0.40, 0.26, metal([2637, 3950, 6270], 0.09, 0.8), metal([3520, 5270], 0.10, 0.7, 0.08)),
+    freeze:  make(1.30, 0.50, noise('hp', 6500, 2600, 0.35, 0.02, 0.32, 1), bell(1865, 0.45, 0.6), bell(2489, 0.45, 0.5, 0.06), bell(3136, 0.4, 0.4, 0.13), tone('sin', 420, 90, 0.2, 0.01, 0.3, 0.5)),
+    zone:    make(0.90, 0.46, noise('bp', 500, 1800, 0.15, 0.02, 0.18, 1.2, 1.4), crackle(160, 0.4, 0.8, 1900), boomL(80, 0.12, 0.6)),
+    boost:   make(1.10, 0.56, boomL(78, 0.12, 1), boomL(78, 0.12, 1, 0.20), boomL(98, 0.18, 1, 0.40), notes([392, 523, 784], 0.10, 0.22, 0.5, 'tri', 0.40)),
+    aim:     make(0.45, 0.30, tone('sin', 420, 900, 0.12, 0.02, 0.12), bell(1568, 0.16, 0.4, 0.10)),
     fireball: make(0.60, 0.42, noise('bp', 900, 350, 0.10, 0.006, 0.14, 1.3, 0.9), noise('lp', 500, 200, 0.1, 0.004, 0.14, 0.9), tone('sin', 170, 70, 0.08, 0.002, 0.10, 0.6)),
     jetstart: make(1.80, 0.44, noise('bp', 300, 2400, 0.6, 0.5, 0.45, 1.2, 1.2), tone('saw', 110, 520, 0.6, 0.4, 0.5, 0.22), tone('sin', 60, 90, 0.5, 0.2, 0.7, 0.7)),
     eject:   make(0.80, 0.42, noise('bp', 2400, 500, 0.2, 0.02, 0.22, 1.2, 1.1), notes([784, 587, 392], 0.08, 0.12, 0.6)),
@@ -844,7 +872,7 @@ TK.disposeRoom = function (root) {
         const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.connect(ctx.destination);
         master = ctx.createGain(); master.gain.value = vol(); master.connect(comp); ready = true;
         // Sounds nach und nach ausrechnen, damit nichts ruckelt
-        queue.push('amb_' + era, 'button', 'click', 'buy', 'launch', 'place', 'grab', 'error', 'portal', 'tick', ...Object.keys(S));
+        queue.push('amb_' + era, 'button', 'click', 'buy', 'shoot', 'slam', 'place', 'grab', 'error', 'portal', 'tick', ...Object.keys(S));
       }
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     },
@@ -1561,7 +1589,7 @@ TK.disposeRoom = function (root) {
       light: { sky: 0xdfe8ff, ground: 0x3a3560, hemi: 0.85, window: 0x9fc4ff, glow: 0xc8f4ff, lamp: 0xd8e8ff } },
   };
 
-  // Eingangshalle
+  // Startbildschirm
   TK.HALL = { tex: { wallPine: 'stone', floorWood: 'marble' }, bg: 0x1c1a20,
     light: { sky: 0xfff4e6, ground: 0x4a4650, hemi: 1.1, window: 0xffe2b8, glow: 0xfff3c4, lamp: 0xffe7c0 } };
 
@@ -2306,13 +2334,15 @@ TK.disposeRoom = function (root) {
 //  Knopf: { label, sub, tone, off, hint, use }
 // =====================================================================
 (function () {
-  const T = TK.tex, PX = 1000, W = 0.66;
+  const T = TK.tex, PX = 1000;
   const TONES = { gold: '#8a5a1e', green: '#3f7a3a', blue: '#335a8c', red: '#8f2f24', pink: '#8a3a7a', grey: '#5a5046' };
 
-  TK.Menu = function (scene) {
+  // opt: { w = Breite in Metern, h = Bildhöhe in Punkten, max = Knöpfe, hand = klebt an der Hand }
+  TK.Menu = function (scene, opt = {}) {
+    const W = opt.w || 0.66, MAX = opt.max || 8;
     const M = this; M.hits = []; M.isOpen = false;
     const g = new THREE.Group(); g.visible = false; scene.add(g);
-    const cv = document.createElement('canvas'); cv.width = PX; cv.height = 860; const c = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
+    const cv = document.createElement('canvas'); cv.width = PX; cv.height = opt.h || 860; const c = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const H = W * cv.height / PX, face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: tex, fog: false, side: THREE.DoubleSide }));
     face.renderOrder = 9; g.add(face);
@@ -2320,7 +2350,7 @@ TK.disposeRoom = function (root) {
     const rects = [], toW = v => v / PX * W;
     let model = null, data = null, key = '', hot = -1, t = 0;
     // Trefferflächen: 0 = Hintergrund, 1 = schließen, ab 2 Knöpfe
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < MAX + 2; i++) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.006), hitMat); g.add(m); M.hits.push(m);
       const b = () => i > 1 && data && data.buttons[i - 2];
       m.userData.ui = {
@@ -2334,12 +2364,13 @@ TK.disposeRoom = function (root) {
     function draw() {
       if (!data) return;
       T.board(c, PX, cv.height, '#2b1a0e', '#f2c94c', 12);
-      c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = '#f2c94c'; fit(data.title, 66, 780, true); c.fillText(data.title, 44, 70);
-      c.fillStyle = hot === 1 ? '#c04a3a' : '#5a3a22'; c.fillRect(890, 30, 78, 78); c.fillStyle = '#f7ead0'; c.textAlign = 'center'; c.font = `700 56px ${T.TEXT}`; c.fillText('×', 929, 70);
+      c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = '#f2c94c'; fit(data.title, 66, opt.hand ? 915 : 780, true); c.fillText(data.title, 44, 70);
+      if (!opt.hand) { c.fillStyle = hot === 1 ? '#c04a3a' : '#5a3a22'; c.fillRect(890, 30, 78, 78); c.fillStyle = '#f7ead0'; c.textAlign = 'center'; c.font = `700 56px ${T.TEXT}`; c.fillText('×', 929, 70); }
       c.textAlign = 'left'; c.fillStyle = '#efe1bf'; data.lines.forEach((l, i) => { fit(l, 38, 915); c.fillText(l, 44, 148 + i * 48); });
       data.buttons.forEach((b, i) => {
         const [x, y, w, h] = rects[i + 2], on = hot === i + 2 && !b.off;
         c.fillStyle = b.off ? '#4a4038' : TONES[b.tone || 'gold']; c.fillRect(x, y, w, h); c.strokeStyle = on ? '#fff1b0' : '#140b05'; c.lineWidth = on ? 10 : 5; c.strokeRect(x, y, w, h);
+        if (b.fill != null) { c.fillStyle = '#ffffff30'; c.fillRect(x, y, w * b.fill, h); }   // Ladebalken
         c.textAlign = 'center'; c.fillStyle = b.off ? '#a09484' : '#fff6e0'; fit(b.label, 44, w - 36, true); c.fillText(b.label, x + w / 2, y + (b.sub ? h * 0.36 : h / 2));
         if (b.sub) { c.fillStyle = b.off ? '#8a7e70' : '#ffe2a0'; fit(b.sub, 34, w - 30); c.fillText(b.sub, x + w / 2, y + h * 0.73); }
       });
@@ -2347,18 +2378,33 @@ TK.disposeRoom = function (root) {
     }
     function refresh(force) {
       if (!M.isOpen) return; data = model(); if (!data) return M.close();
-      const k = JSON.stringify([data.title, data.lines, data.buttons.map(b => [b.label, b.sub, b.off, b.tone])]); if (k === key && !force) return; key = k;
-      const n = data.buttons.length, top = 160 + data.lines.length * 48, rows = Math.ceil(n / 2), h = Math.min(150, (cv.height - top - 20) / rows - 16);
-      rect(0, 0, 0, PX, cv.height); rect(1, 890, 30, 78, 78); for (let i = 2; i < 10; i++) M.hits[i].visible = false;
-      data.buttons.forEach((b, i) => { const wide = i === n - 1 && n % 2; rect(i + 2, wide ? 40 : 40 + (i % 2) * 468, top + (i >> 1) * (h + 16), wide ? 920 : 452, h); });
+      const k = JSON.stringify([data.title, data.lines, data.buttons.map(b => [b.label, b.sub, b.off, b.tone, b.fill])]); if (k === key && !force) return; key = k;
+      const n = data.buttons.length, top = 160 + data.lines.length * 48, cols = data.cols || 2, rows = Math.ceil(n / cols), h = Math.min(150, (cv.height - top - 20) / rows - 16), bw = (936 - (cols - 1) * 16) / cols;
+      rect(0, 0, 0, PX, cv.height); rect(1, 890, 30, 78, 78); if (opt.hand) M.hits[1].visible = false; for (let i = 2; i < MAX + 2; i++) M.hits[i].visible = false;
+      data.buttons.forEach((b, i) => { const wide = cols === 2 && i === n - 1 && n % 2; rect(i + 2, wide ? 32 : 32 + (i % cols) * (bw + 16), top + Math.floor(i / cols) * (h + 16), wide ? 936 : bw, h); });
       draw();
     }
     M.open = function (pos, up, m) { at.copy(pos); at.y += up; model = m; M.isOpen = true; g.visible = true; key = ''; hot = -1; refresh(); if (TK.sound) TK.sound.play('menu'); };
     M.close = function () { if (!M.isOpen) return; M.isOpen = false; g.visible = false; data = null; if (TK.sound) TK.sound.play('click'); };
+    // Handmenü: Ort und Blickrichtung kommen von der Hand, k = 0 bis 1 aufgeklappt
+    M.show = function (m, p, look, k) {
+      if (!M.isOpen) { model = m; M.isOpen = true; g.visible = true; key = ''; hot = -1; refresh(); if (TK.sound) TK.sound.play('menu', null, 0.6); g.position.copy(p); }
+      g.position.lerp(p, 0.45); g.scale.setScalar(Math.max(0.05, k)); g.lookAt(look);
+    };
+    // Knopf, den ein Finger an Position p gerade drückt
+    const loc = new THREE.Vector3();
+    M.touch = function (p) {
+      if (!M.isOpen) return null; g.updateMatrixWorld(true); g.worldToLocal(loc.copy(p)); if (loc.z > 0.018 || loc.z < -0.06) return null;
+      const x = loc.x / W * PX + PX / 2, y = cv.height / 2 - loc.y / W * PX;
+      for (let i = 2; i < rects.length; i++) { const q = rects[i]; if (q && M.hits[i].visible && x > q[0] && x < q[0] + q[2] && y > q[1] && y < q[1] + q[3]) return M.hits[i].userData; }
+      return null;
+    };
+    M.owns = ui => M.isOpen && M.hits.some(h => h.userData.ui === ui);
     M.refresh = refresh;
     M.live = () => M.isOpen ? M.hits.filter(h => h.visible) : [];
     M.update = function (dt, camera) {
       if (!M.isOpen) return;
+      if (opt.hand) { if ((t -= dt) < 0) { t = 0.25; refresh(); } return; }
       camera.getWorldPosition(head); g.position.copy(at); const d = Math.hypot(head.x - at.x, head.z - at.z), s = Math.max(0.75, Math.min(2.1, d / 1.55));
       g.scale.setScalar(s); g.position.y = at.y + H * s / 2; g.lookAt(head); if (d > 5.5) return M.close();
       if ((t -= dt) < 0) { t = 0.25; refresh(); }
@@ -2369,8 +2415,8 @@ TK.disposeRoom = function (root) {
 </script>
 <script>
 // =====================================================================
-//  Die Hütte als Menü: Ablage und Tablett am Tisch, Tür zur
-//  Eingangshalle, Steuerungs-Plakat, Anzeige über dem Regal, Einstellungsschublade.
+//  Die Hütte als Menü: Ablage und Tablett am Tisch, Tür zum
+//  Startmenü, Steuerungs-Plakat, Anzeige über dem Regal, Einstellungsschublade.
 //  Alles Anwählbare ist ein "ui"-Objekt: { hint(), use(), hover(an) }.
 // =====================================================================
 (function () {
@@ -2406,9 +2452,9 @@ TK.disposeRoom = function (root) {
         });
       };
       col(50, 'VR-Brille', [['Greiftaste halten (nah am Tisch)', 'Turm nehmen, zielen, loslassen'], ['Zeigefinger-Taste', 'kaufen, Turm oder Basis: Menü öffnen'], ['Linker Stick', 'laufen'],
-        ['Rechter Stick', 'drehen, hoch/runter = Höhe'], ['Linke Handfläche ansehen', 'zeigt Gold, Burg und Welle'], ['A  /  B', 'Welle starten  /  Tempo, im Flieger B: aussteigen'], ['X', 'Pause'], ['Knöpfe am Tablett', 'anzielen oder mit der Hand drücken']]);
+        ['Rechter Stick', 'drehen, hoch/runter = Höhe'], ['Linke Handfläche ansehen', 'Handmenü: Welle, Türme, Fähigkeiten'], ['A  /  B', 'Welle starten  /  Tempo, im Flieger B: aussteigen'], ['X', 'Pause'], ['Knöpfe am Tablett', 'anzielen oder mit der Hand drücken']]);
       col(790, 'PC', [['W A S D', 'laufen'], ['Shift', 'rennen'], ['Maus', 'umschauen'], ['Linksklick oder E', 'kaufen, Turm oder Basis: Menü'],
-        ['Rechtsklick', 'Turm zurückstellen'], ['P', 'Pause'], ['Esc', 'Maus freigeben']]);
+        ['Rechtsklick', 'Turm zurückstellen'], ['1 bis 4', 'Fähigkeiten'], ['P', 'Pause'], ['Esc', 'Maus freigeben']]);
     }), 0, 0, 0.045);
     return g;
   };
@@ -2531,7 +2577,7 @@ TK.disposeRoom = function (root) {
       c.textAlign = 'center';
       const page = S.page;
       const [head, lines] = page != null ? [`Anleitung ${page + 1}/${GUIDE.length}: ${GUIDE[page][0]}`, GUIDE[page].slice(1)]
-        : S.won ? [`${S.level.name} ${TK.DIFFS[S.diff].name} geschafft!`, [TK.DIFFS[S.diff + 1] ? `Du hast „${TK.DIFFS[S.diff + 1].name}“ freigeschaltet.` : 'Das war die schwerste Stufe. Stark!', 'Durch die Tür links vom Regal geht es zurück in die Halle.']]
+        : S.won ? [`${S.level.name} ${TK.DIFFS[S.diff].name} geschafft!`, [TK.DIFFS[S.diff + 1] ? `Du hast „${TK.DIFFS[S.diff + 1].name}“ freigeschaltet.` : 'Das war die schwerste Stufe. Stark!', 'Durch die Tür links vom Regal geht es zurück zum Startmenü.']]
         : S.over ? [`Die ${act.era().base} ist gefallen`, [`Die ${act.era().foes} haben sie in Welle ${S.wave} eingenommen.`, 'Drück am Tablett auf den roten Knopf für ein neues Spiel.']]
         : S.frozen ? ['Pause', ['Am Tablett geht es weiter.']]
         : [`${S.level.name}: ${TK.DIFFS[S.diff].name}`, S.active ? [`Welle ${S.wave} von ${TK.WAVES} läuft`] : [`Welle ${S.next} von ${TK.WAVES} ist bereit`, 'Es kommen: ' + TK.wavePreview(S.next, TK.DIFFS[S.diff], S.level.era)]];
@@ -2543,7 +2589,7 @@ TK.disposeRoom = function (root) {
       lines.forEach((l, i) => { let z = 44; do { c.font = `${z}px ${T.TEXT}`; z -= 2; } while (c.measureText(l).width > w - 60 && z > 18); c.fillText(l, w / 2, 196 + i * 56); });
     }, { key: () => [S.page, S.over, S.won, S.frozen, S.active, S.wave, S.next].join() }), 0, 3.91, 0.09);
 
-    // ---------- Tür zurück zur Eingangshalle, links vom Regal ----------
+    // ---------- Tür zurück zum Startmenü, links vom Regal ----------
     const wz = -room.d / 2, dx = -4.1;
     TK.box(fixed, 1.5, 2.35, 0.06, dx, 0, wz + 0.03, TM('beam'), 2);
     TK.box(fixed, 1.2, 2.15, 0.05, dx, 0, wz + 0.06, TM('shelfWood'), 2);
@@ -2552,10 +2598,10 @@ TK.disposeRoom = function (root) {
     let doorHot = false;
     const door = dyn(g, T.sign(1.3, 0.3, 700, (c, w, h) => {
       T.board(c, w, h, '#e9d8b0', doorHot ? '#f2c94c' : '#5b3a1e', doorHot ? 16 : 8);
-      c.textAlign = 'center'; c.fillStyle = '#2b1a0c'; c.font = `700 62px ${T.TEXT}`; c.fillText('Zur Eingangshalle', w / 2, 72);
-      c.font = `38px ${T.TEXT}`; c.fillText('Level und Schwierigkeit wählen', w / 2, 128);
+      c.textAlign = 'center'; c.fillStyle = '#2b1a0c'; c.font = `700 62px ${T.TEXT}`; c.fillText('Zum Startmenü', w / 2, 72);
+      c.font = `38px ${T.TEXT}`; c.fillText('Welt und Schwierigkeit wählen', w / 2, 128);
     }), dx, 2.55, wz + 0.05);
-    addHit(g, 1.4, 2.7, 0.06, dx, 1.35, wz + 0.1, { hint: () => 'Zurück in die Eingangshalle, dein Spiel wird gespeichert', use: () => act.leave(), hover: on => { doorHot = on; door.redraw(); } });
+    addHit(g, 1.4, 2.7, 0.06, dx, 1.35, wz + 0.1, { hint: () => 'Zurück zum Startmenü, dein Spiel wird gespeichert', use: () => act.leave(), hover: on => { doorHot = on; door.redraw(); } });
 
     const po = TK.poster(H, g); po.position.set(3.9, 1.8, wz);
 
@@ -2580,8 +2626,10 @@ TK.disposeRoom = function (root) {
     ['Türme', 'Kauf Türme am Regal. Sie landen auf der Ablage am Tisch.', 'Geh nah heran, nimm sie und ziel auf ein freies Feld.', 'Zwischen den Wellen kannst du sie auch umstellen.'],
     ['Turmarten', 'Oben links im Regal: schnell, gegen einzelne Gegner.', 'Oben in der Mitte: langsam, trifft mehrere auf einmal.', 'Oben rechts: bremst die Gegner ab.'],
     ['Große Türme', 'Mittlere Reihe links: sehr weite Schüsse gegen Gruppen.', 'Mitte: starke Spezialwaffe. Rechts: Flieger, die überall angreifen.', 'Je teurer, desto mehr Schaden auf einem einzigen Turmplatz.'],
-    ['Aufwerten', 'Ziel auf einen Turm und drück die Zeigefinger-Taste (PC: Klick).', 'Drei Stufen, danach wählst du eine von zwei Spezialisierungen.', 'Dort stellst du auch ein, auf wen der Turm zuerst schießt.'],
-    ['Basis', 'Ziel auf deine Basis und drück die Zeigefinger-Taste (PC: Klick).', 'Kauf dort deinen eigenen Flieger und steig für eine Welle ein.', 'Aussteigen geht jederzeit: B oder Y in VR, E am PC.'],
+    ['Aufwerten', 'Ziel auf einen Turm und drück die Zeigefinger-Taste (PC: Klick).', 'Die Sterne über dem Turm zeigen seine Stufe. Nach Stufe 3 wählst du eine von zwei Spezialisierungen.', 'Dort stellst du auch ein, auf wen der Turm zuerst schießt.'],
+    ['Basis', 'Ziel auf deine Basis und drück die Zeigefinger-Taste (PC: Klick).', 'Dort kaufst du Fähigkeiten und deinen eigenen Flieger.', 'Aussteigen geht jederzeit: B oder Y in VR, E am PC.'],
+    ['Fähigkeiten', 'Stell dich an den Tischrand und wähl eine im Handmenü (PC: Tasten 1 bis 4).', 'Ziel auf das Feld und drück die Zeigefinger-Taste (PC: Klick).', 'Danach lädt sie neu. In der Basis kannst du sie verbessern.'],
+    ['Handmenü', 'Dreh die linke Handfläche zu dir, dann klappt es auf.', 'Mit der anderen Hand anzielen oder mit dem Finger drücken.', 'Alles vom Tablett geht auch dort, dazu Einstellungen und das Startmenü.'],
     ['Gold', 'Besiegte Gegner und geschaffte Wellen bringen Gold.', 'Es passt nur eine begrenzte Zahl Türme auf den Tisch.', 'Weitere Turmplätze kaufst du am Tablett oder am Regal.'],
   ];
 })();
@@ -2589,123 +2637,211 @@ TK.disposeRoom = function (root) {
 </script>
 <script>
 // =====================================================================
-//  Eingangshalle = Hauptmenü: ein Portal pro Level, darunter die
-//  Schwierigkeitsstufen. Dazu Steuerungs-Plakat und Einstellungen.
+//  Sterne über jedem Turm: so viele wie seine Stufe. Mit Spezialisierung
+//  leuchten sie rosa oder blau, wie der Knopf im Turmmenü.
+//  Ein einziger Zeichenaufruf für alle Türme.
 // =====================================================================
 (function () {
-  const { room, shelf: SH } = TK.CFG;
-  const T = TK.tex, C = T.color;
-  const W = room.w, D = room.d, Ht = room.h;
+  TK.Stars = function (scene) {
+    const MAX = 200, pos = [], col = [], fan = (r, z, v) => { for (let i = 0; i < 10; i++) { for (const [a, q] of [[0, 0], [i, 1], [i + 1, 1]]) { const w = Math.PI / 2 + a * Math.PI / 5, R = q ? (a % 2 ? r * 0.46 : r) : 0; pos.push(Math.cos(w) * R, Math.sin(w) * R, z); col.push(v, v, v); } } };
+    fan(1.5, 0, 0.03); fan(1, 0.05, 1);             // dunkler Rand, helle Mitte
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }), MAX); mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.count = 0; mesh.userData.live = 1; scene.add(mesh);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), right = new THREE.Vector3(), head = new THREE.Vector3(), gold = new THREE.Color(0xffc825), pink = new THREE.Color(0xff6fd0), blue = new THREE.Color(0x55b8ff);
+    mesh.setColorAt(0, gold);
+    this.mesh = mesh;
+    this.update = function (all, camera) {
+      camera.getWorldQuaternion(q); camera.getWorldPosition(head); right.set(1, 0, 0).applyQuaternion(q); let n = 0;
+      for (const t of all) {
+        if (t.hidden || n > MAX - 4) continue; const b = t.mesh.position, far = Math.max(0.85, Math.min(2.2, head.distanceTo(b) / 1.5)), r = 0.011 * far;
+        for (let i = 0; i < t.lvl; i++) { p.copy(b).addScaledVector(right, (i - (t.lvl - 1) / 2) * r * 2.5); p.y += (t.top || 0.3) * (t.mesh.userData.base || TK.SCALE) + 0.016 + r; mesh.setMatrixAt(n, m.compose(p, q, s.setScalar(r))); mesh.setColorAt(n++, t.mast == null ? gold : t.mast ? blue : pink); }
+      }
+      mesh.count = n; mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
+    };
+  };
+})();
 
-  // kleine Pixelbilder für die Portale
+</script>
+<script>
+// =====================================================================
+//  Startbildschirm: Welt und Schwierigkeit wählen, Einstellungen, Hilfe.
+//  Es gibt keine Halle mehr. In der Mitte dreht sich ein Modell der
+//  gewählten Welt. Am PC liegt das Menü als HTML darüber, in VR hängt es
+//  als große Tafel dahinter. Beide benutzen dieselbe Auswahl (TK.pick).
+// =====================================================================
+(function () {
+  const T = TK.tex, SET = TK.settings, DB = TK.ERAS;
+  const W = 1600, H = 1060, PW = 2.5;              // Tafel: Bildpunkte und Breite in Metern
+
+  // kleine Pixelbilder für die Weltkarten, 48 x 34
   const PICS = {
-    mittelalter(c, R) {
+    mittelalter(R) {
       R('#8fc4e8', 0, 0, 48, 34); R('#f6e7a8', 38, 4, 5, 5); R('#5f9a4a', 0, 26, 48, 8); R('#4c8040', 0, 22, 14, 5); R('#4c8040', 34, 23, 14, 4);
       R('#8f8a80', 14, 14, 20, 13); for (let x = 14; x < 34; x += 4) R('#8f8a80', x, 12, 2, 2);
       for (const x of [11, 32]) { R('#7d786f', x, 9, 5, 18); R('#3d5f8f', x, 6, 5, 3); R('#3d5f8f', x + 1, 4, 3, 2); }
       R('#4a3020', 21, 19, 6, 8); R('#a97f4f', 22, 27, 4, 7); R('#4a3020', 24, 6, 1, 7); R('#b23a2e', 25, 6, 5, 3);
     },
-    gegenwart(c, R) {
+    gegenwart(R) {
       R('#a9c7dc', 0, 0, 48, 34); [[2, 12, 7], [10, 6, 6], [17, 15, 8], [26, 4, 7], [34, 10, 6], [41, 14, 6]].forEach(([x, y, w], i) => {
         R(['#6b7480', '#566270', '#7d6f66'][i % 3], x, y, w, 26); for (let a = y + 2; a < 27; a += 3) for (let b = x + 1; b < x + w - 1; b += 2) if ((a * b) % 5) R('#ffe9a0', b, a, 1, 1); });
       R('#4a4c50', 0, 27, 48, 7); for (let x = 2; x < 48; x += 8) R('#e8e3c8', x, 30, 4, 1);
       R('#5f6b45', 16, 24, 14, 4); R('#4b5638', 19, 21, 7, 3); R('#3a3f46', 26, 22, 8, 1); R('#2b2b30', 15, 28, 16, 2);
     },
-    zukunft(c, R) {
+    zukunft(R) {
       R('#070a18', 0, 0, 48, 34); for (let i = 0; i < 50; i++) R(i % 3 ? '#ffffff' : '#9fd0ff', (i * 29) % 48, (i * 17) % 30, 1, 1);
       for (let y = -8; y <= 8; y++) { const w = Math.floor(Math.sqrt(64 - y * y)); R(y % 3 ? '#c9764a' : '#a85c3a', 36 - w, 11 + y, w * 2, 1); }
       R('#2c3344', 0, 28, 48, 6); R('#c6cede', 6, 20, 18, 8); R('#c6cede', 9, 16, 12, 4); R('#56607a', 13, 8, 4, 8); R('#4fe0ff', 6, 23, 18, 1); R('#4fe0ff', 9, 18, 12, 1); R('#ff5a6e', 14, 6, 2, 2); R('#b79bff', 0, 28, 48, 1);
     },
   };
+  function drawPic(c, id, x, y, w, h) { PICS[id]((col, a, b, cw, ch) => { c.fillStyle = col; const X = Math.round(a * w / 48), Y = Math.round(b * h / 34); c.fillRect(x + X, y + Y, Math.min(w, Math.round((a + cw) * w / 48)) - X, Math.min(h, Math.round((b + ch) * h / 34)) - Y); }); }
 
-  TK.buildLobby = function (scene, S, act) {
-    const H = { hits: [], buttons: [], items: [], signs: [], group: scene };
-    const { addHit, dyn } = TK.uiKit(H);
-    const L = TK.theme.light, fixed = new THREE.Group(); scene.add(fixed);
-    const colliders = [], TM = T.texMat;
+  // ---------- Auswahl, gemeinsam für PC und VR ----------
+  const TINT = { mittelalter: [0x2a3a63, 0xe08a4a], gegenwart: [0x4a6f94, 0xe6d2b0], zukunft: [0x070a1c, 0x5a3a9c] };
+  const best = lv => { for (let q = TK.DIFFS.length - 1; q >= 0; q--) if (SET.run(lv.id, q)) return q; return Math.min(SET.done(lv.id), TK.DIFFS.length - 1); };
+  const P = TK.pick = {
+    page: 'main', world: TK.LEVELS.find(l => l.id === SET.last) || TK.LEVELS[0], diff: 0, on: [],
+    changed() { for (const f of P.on) f(); },
+    setWorld(lv) { if (P.world === lv) return; P.world = lv; P.diff = best(lv); P.changed(); },
+    open: q => q <= SET.done(P.world.id),
+    setDiff(q) { if (P.open(q)) { P.diff = q; P.changed(); return true; } return false; },
+    state(q) { const r = SET.run(P.world.id, q); return !P.open(q) ? 'gesperrt' : r ? `weiter ab Welle ${r.next}` : q < SET.done(P.world.id) ? 'geschafft' : 'neues Spiel'; },
+    show(page) { P.page = page; P.changed(); },
+    reset() { P.page = 'main'; P.diff = best(P.world); P.changed(); },
+    pic: drawPic,
+  };
+  P.diff = best(P.world);
 
-    // ---------- Halle ----------
-    TK.box(fixed, W, 0.1, D, 0, -0.1, 0, TM('floorWood'), 1);
-    TK.box(fixed, W, 0.1, D, 0, Ht, 0, TM('ceiling'), 1);
-    for (const s of [-1, 1]) { TK.box(fixed, W, Ht, 0.2, 0, 0, s * (D / 2 + 0.1), TM('wallPine'), 1.5); TK.box(fixed, 0.2, Ht, D, s * (W / 2 + 0.1), 0, 0, TM('wallPine'), 1.5); }
-    for (let z = -D / 2 + 1; z < D / 2; z += 2.2) TK.box(fixed, W, 0.25, 0.3, 0, Ht - 0.25, z, TM('beam'), 2);
-    TK.box(fixed, 9.6, 0.012, 3, 0, 0, -3.4, TM('carpet'), 2); TK.box(fixed, 2, 0.012, 6, 0, 0, 1, TM('carpet'), 2);
-    for (const x of [-5.6, -1.85, 1.85, 5.6]) {
-      TK.box(fixed, 0.5, 0.25, 0.5, x, 0, -D / 2 + 0.35, TM('wallPine'), 3); TK.box(fixed, 0.36, Ht - 0.5, 0.36, x, 0.25, -D / 2 + 0.35, TM('wallPine'), 3); TK.box(fixed, 0.5, 0.25, 0.5, x, Ht - 0.5, -D / 2 + 0.35, TM('wallPine'), 3);
-      colliders.push({ x0: x - 0.25, z0: -D / 2, x1: x + 0.25, z1: -D / 2 + 0.6 });
+  // ---------- Raum mit Modell und VR-Tafel ----------
+  TK.buildStart = function (scene, S, act) {
+    const Hs = { hits: [], buttons: [], items: [], signs: [], group: scene, drawer: { open: 0 }, updateDrawer() {} };
+    // Himmel als große Kugel, die Farben gehören zur gewählten Welt
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(24, 32, 20), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { a: { value: new THREE.Color() }, b: { value: new THREE.Color() }, t: { value: 0 } },
+      vertexShader: 'varying vec3 d; void main(){ d=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: `uniform vec3 a,b; uniform float t; varying vec3 d;
+        float h(vec3 p){ return fract(sin(dot(p,vec3(12.99,78.23,37.72)))*43758.5453); }
+        void main(){ float y=d.y; vec3 c=mix(b,a,smoothstep(-.02,.55,y)); if(y<0.) c=mix(b,a*.25,smoothstep(0.,-.35,y));
+          vec3 g=floor(d*70.), f=fract(d*70.)-.5; float s=step(.988,h(g))*smoothstep(.30,.05,length(f))*smoothstep(.12,.6,y)*(.6+.4*sin(t*2.+h(g.zyx)*30.));
+          gl_FragColor=vec4(c+s,1.);
+          #include <colorspace_fragment>
+        }` }));
+    sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
+    // runde Plattform und Sockel
+    const std = (color, r = 0.8, m = 0) => new THREE.MeshStandardMaterial({ color, roughness: r, metalness: m });
+    const cyl = (r0, r1, h, y, mat, n = 48) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, n), mat); m.position.y = y; m.receiveShadow = true; scene.add(m); return m; };
+    const stand = new THREE.Group(); stand.position.set(0, 0, -1.55); scene.add(stand);
+    cyl(3.3, 3.5, 0.16, -0.08, std(0x3a2a22, 0.75)); for (const r of [1.05, 3.28]) { const e = new THREE.Mesh(new THREE.RingGeometry(r - 0.03, r, 72), std(0xc8923a, 0.35, 0.8)); e.rotation.x = -Math.PI / 2; e.position.set(0, 0.002, r < 2 ? -1.55 : 0); scene.add(e); }
+    for (const [r0, r1, h, y, mat] of [[0.30, 0.40, 0.08, 0.04, std(0x2c1c12, 0.6)], [0.13, 0.20, 0.50, 0.33, std(0x4a2f1c, 0.6)], [0.56, 0.22, 0.10, 0.63, std(0x3a2416, 0.55)], [0.575, 0.575, 0.025, 0.685, std(0xc8923a, 0.3, 0.85)]]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 48), mat); m.position.y = y; m.castShadow = m.receiveShadow = true; stand.add(m); }
+
+    // ---------- kleines Modell je Welt, erst gebaut, wenn man sie wählt ----------
+    const turn = new THREE.Group(); turn.position.y = 0.70; stand.add(turn);
+    const minis = {}; let mini = null, grow = 1;
+    function build(lv) {
+      TK.setEra(lv.era);                            // Modelle dieser Welt
+      const g = new THREE.Group(), fix = new THREE.Group(), SC = TK.SCALE; g.add(fix);
+      const disc = (r0, r1, h, y, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 56), mat); m.position.y = y; m.receiveShadow = true; g.add(m); };
+      disc(0.54, 0.50, 0.05, 0.025, std({ mittelalter: 0x5a3f28, gegenwart: 0x55585c, zukunft: 0x232c44 }[lv.id])); disc(0.535, 0.54, 0.012, 0.055, std({ mittelalter: 0x6f9a3c, gegenwart: 0x6e9148, zukunft: 0x2c3f78 }[lv.id], 0.9));
+      const road = new THREE.Mesh(new THREE.RingGeometry(0.375, 0.465, 64), std({ mittelalter: 0xc29a68, gegenwart: 0x4a4c50, zukunft: 0x7a62c8 }[lv.id], 0.9)); road.rotation.x = -Math.PI / 2; road.position.y = 0.063; road.receiveShadow = true; g.add(road);
+      const add = (m, x, z, k, ry = 0) => { m.scale.multiplyScalar(SC * k); m.position.set(x, 0.061, z); m.rotation.y = ry; fix.add(m); return m; };
+      const c = add(TK.models.castle(0.78, 0.78), 0, 0, 0.60, 0), flag = c.userData.flag;
+      ['archer', 'cannon', 'frost', 'mage'].filter(k => TK.models[k]).forEach((k, i) => { const a = i * Math.PI / 2; add(TK.models[k](), Math.cos(a) * 0.285, Math.sin(a) * 0.285, 0.85, -a); });
+      TK.bake(fix, flag ? [flag] : []);
+      const men = [];                               // Gegner laufen im Kreis um die Burg
+      ['knight', 'heavy', 'scout', 'knight', 'shield', 'swarm', 'knight', 'boss'].filter(k => TK.ENEMIES[k]).forEach((k, i, all) => { const m = TK.models.knight(TK.ENEMIES[k]); m.scale.multiplyScalar(SC * (k === 'boss' ? 0.8 : 0.95)); const parts = ['legL', 'legR', 'arm'].map(n => m.userData[n]).filter(Boolean); TK.bake(m, parts); parts.forEach(p => TK.bake(p)); m.userData.a = i / all.length * Math.PI * 2; g.add(m); men.push(m); });
+      g.traverse(o => { if (o.isMesh) o.castShadow = o.castShadow || false; });
+      TK.setEra(null); turn.add(g); return { g, men };
+    }
+    function showWorld() {
+      const lv = P.world; if (mini && mini.id === lv.id) return;
+      if (mini) mini.g.visible = false; mini = minis[lv.id] = minis[lv.id] || { id: lv.id, ...build(lv) }; mini.g.visible = true; grow = 0;
+      sky.material.uniforms.a.value.set(TINT[lv.id][0]); sky.material.uniforms.b.value.set(TINT[lv.id][1]);
     }
 
-    // ---------- Portale ----------
-    dyn(scene, T.sign(3.2, 0.62, 1100, (c, w, h) => {
-      T.board(c, w, h, '#3b2416', '#f2c94c', 12); c.textAlign = 'center'; c.fillStyle = '#f2c94c'; c.font = `700 120px ${T.PIXEL}`; c.fillText('TableKnights', w / 2, 145);
-    }), 0, 3.85, -D / 2 + 0.05);
-    const wz = -D / 2, wood = TM('tableWood');
-    TK.LEVELS.forEach((lv, i) => {
-      const x = (i - 1) * 3.72, pw = 2.6, ph = 1.84, py = 2.38;
-      TK.box(fixed, pw + 0.2, ph + 0.2, 0.08, x, py - ph / 2 - 0.1, wz + 0.04, wood, 2);
-      let hot = false;
-      const pic = dyn(scene, T.sign(pw, ph, 960, (c, w, h) => {
-        const k = w / 48; PICS[lv.id](c, (col, a, b, cw, ch) => { c.fillStyle = col; c.fillRect(Math.round(a * k), Math.round(b * k), Math.ceil(cw * k), Math.ceil(ch * k)); });
-        c.fillStyle = 'rgba(30,18,10,.85)'; c.fillRect(0, h - 130, w, 130);
-        c.textAlign = 'left'; c.fillStyle = '#f2c94c'; c.font = `700 84px ${T.TEXT}`; c.fillText(lv.name, 36, h - 38);
-        c.textAlign = 'right'; c.font = `64px ${T.TEXT}`; const n = TK.settings.done(lv.id);
-        TK.DIFFS.forEach((d, q) => { c.fillStyle = q < n ? '#f2c94c' : '#7a6a55'; c.fillText('\u2605', w - 36 - (TK.DIFFS.length - 1 - q) * 70, h - 42); });
-        if (hot) { c.strokeStyle = '#f2c94c'; c.lineWidth = 24; c.strokeRect(12, 12, w - 24, h - 24); }
-      }, { key: () => TK.settings.done(lv.id) }), x, py, wz + 0.09);
-      const best = () => {                          // zuletzt angefangene, sonst höchste freie Stufe
-        for (let q = TK.DIFFS.length - 1; q >= 0; q--) if (TK.settings.run(lv.id, q)) return q;
-        return Math.min(TK.settings.done(lv.id), TK.DIFFS.length - 1);
-      };
-      addHit(scene, pw, ph, 0.06, x, py, wz + 0.09, { above: 0.79, hint: () => `${lv.name} betreten (${TK.DIFFS[best()].name})`, use: () => act.enter(lv, best()), hover: on => { hot = on; pic.redraw(); } });
-
-      TK.DIFFS.forEach((d, q) => {
-        const bw = 0.84, bx = x + (q - 1) * 0.88, by = 1.02;
-        const open = () => q <= TK.settings.done(lv.id);
-        const line = () => { const r = TK.settings.run(lv.id, q); return !open() ? 'gesperrt' : r ? `weiter ab Welle ${r.next}` : q < TK.settings.done(lv.id) ? 'geschafft' : 'neues Spiel'; };
-        let on = false;
-        TK.box(fixed, bw, 0.46, 0.05, bx, by - 0.23, wz + 0.03, wood, 3);
-        const s = dyn(scene, T.sign(bw - 0.04, 0.42, 460, (c, w, h) => {
-          T.board(c, w, h, open() ? '#e9d8b0' : '#8d8371', on && open() ? '#f2c94c' : '#5b3a1e', on && open() ? 18 : 8);
-          c.textAlign = 'center'; c.fillStyle = open() ? '#2b1a0c' : '#5a4c38'; c.font = `700 74px ${T.TEXT}`; c.fillText(d.name, w / 2, 108);
-          c.font = `40px ${T.TEXT}`; c.fillText(line(), w / 2, 180);
-        }, { key: line }), bx, by, wz + 0.06);
-        addHit(scene, bw, 0.46, 0.05, bx, by, wz + 0.06, { above: 0.79,
-          hint: () => open() ? `${lv.name}, ${d.name}: ${line()}` : `Schaff erst ${TK.WAVES} Wellen auf „${TK.DIFFS[q - 1].name}“.`,
-          use: () => act.enter(lv, q), hover: v => { on = v; s.redraw(); } });
+    // ---------- Tafel für VR ----------
+    const panel = new THREE.Group(); panel.position.set(0, 1.78, -2.75); panel.rotation.x = -0.02; scene.add(panel);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const PH = PW * H / W, k = PW / W; panel.add(new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshBasicMaterial({ map: tex, fog: false })));
+    const pool = [], hitMat = new THREE.MeshBasicMaterial({ visible: false }); let els = [], hot = -1;
+    for (let i = 0; i < 20; i++) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.02), hitMat); panel.add(m); pool.push(m); Hs.hits.push(m);
+      m.userData.ui = { hint: () => '', use: () => { const e = els[i]; if (e) { if (TK.sound) TK.sound.play(e.off ? 'error' : 'button'); e.use(); } }, hover: on => { hot = on ? i : hot === i ? -1 : hot; draw(); } };
+    }
+    const fit = (t, s, max, bold = true, f = T.TEXT) => { do { c.font = `${bold ? 700 : 400} ${s}px ${f}`; s -= 2; } while (c.measureText(t).width > max && s > 16); };
+    function button(e, on) {
+      const { x, y, w, h } = e; c.fillStyle = e.off ? '#4a4038' : { gold: '#8a5a1e', green: '#3f7a3a', blue: '#335a8c', grey: '#5a5046' }[e.tone || 'grey']; c.fillRect(x, y, w, h);
+      c.lineWidth = on || e.sel ? 12 : 5; c.strokeStyle = on ? '#fff1b0' : e.sel ? '#f2c94c' : '#140b05'; c.strokeRect(x, y, w, h);
+      c.textAlign = 'center'; c.fillStyle = e.off ? '#a09484' : '#fff6e0'; fit(e.label, e.size || 58, w - 40); c.fillText(e.label, x + w / 2, y + (e.sub ? h * 0.38 : h / 2)); if (e.sub) { c.fillStyle = e.off ? '#a09484' : '#ffe2a0'; fit(e.sub, 40, w - 30, false); c.fillText(e.sub, x + w / 2, y + h * 0.74); }
+    }
+    function layout() {
+      els = [];
+      if (P.page === 'main') {
+        TK.LEVELS.forEach((lv, i) => els.push({ x: 40 + i * 513, y: 200, w: 494, h: 372, world: lv, sel: P.world === lv, use: () => P.setWorld(lv) }));
+        TK.DIFFS.forEach((d, q) => els.push({ x: 40 + q * 513, y: 610, w: 494, h: 160, label: d.name, sub: P.state(q), off: !P.open(q), sel: P.diff === q, tone: 'gold', use: () => { if (!P.setDiff(q)) act.toast(`Schaff erst ${TK.WAVES} Wellen auf „${TK.DIFFS[q - 1].name}“.`); } }));
+        els.push({ x: 40, y: 810, w: 760, h: 200, label: 'Spielen', size: 100, sub: `${P.world.name}, ${TK.DIFFS[P.diff].name}: ${P.state(P.diff)}`, tone: 'green', use: () => act.enter(P.world, P.diff) });
+        els.push({ x: 820, y: 810, w: 370, h: 200, label: 'Einstellungen', size: 50, tone: 'blue', use: () => P.show('set') }, { x: 1210, y: 810, w: 350, h: 200, label: 'Anleitung', size: 50, tone: 'blue', use: () => P.show('help') });
+      } else {
+        if (P.page === 'set') Object.keys(SET.DEF).forEach((key, i) => els.push({ x: 40 + (i % 2) * 770, y: 200 + Math.floor(i / 2) * 150, w: 750, h: 134, label: SET.DEF[key].name, sub: SET.label(key), tone: 'gold', use: () => { SET.next(key); act.setting(key); P.changed(); } }));
+        else { const n = TK.GUIDE.length; P.at = ((P.at || 0) + n) % n; els.push({ x: 40, y: 860, w: 370, h: 150, label: 'Zurückblättern', size: 44, tone: 'blue', use: () => { P.at--; P.changed(); } }, { x: 430, y: 860, w: 370, h: 150, label: 'Weiter', size: 50, tone: 'blue', use: () => { P.at++; P.changed(); } }); }
+        els.push({ x: 1010, y: 860, w: 550, h: 150, label: 'Zum Startmenü', tone: 'green', use: () => P.show('main') });
+      }
+      pool.forEach((m, i) => { const e = els[i]; m.visible = !!e; if (e) { m.scale.set(e.w * k, e.h * k, 1); m.position.set((e.x + e.w / 2 - W / 2) * k, (H / 2 - e.y - e.h / 2) * k, 0.012); } });
+      draw();
+    }
+    function draw() {
+      T.board(c, W, H, '#2b1a0e', '#f2c94c', 14); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = '#f2c94c';
+      const page = P.page === 'help' && TK.GUIDE[P.at || 0]; fit(P.page === 'main' ? 'TableKnights' : P.page === 'set' ? 'Einstellungen' : page[0], 120, 1400, true, T.PIXEL); c.fillText(P.page === 'main' ? 'TableKnights' : P.page === 'set' ? 'Einstellungen' : page[0], W / 2, 104);
+      if (page) { c.fillStyle = '#efe1bf'; page.slice(1).forEach((l, i) => { fit(l, 58, 1480, false); c.fillText(l, W / 2, 320 + i * 150); }); c.fillStyle = '#b9a078'; c.font = `40px ${T.TEXT}`; c.fillText(`${P.at + 1} von ${TK.GUIDE.length}`, W / 2, 780); }
+      els.forEach((e, i) => {
+        const on = hot === i; if (!e.world) return button(e, on);
+        drawPic(c, e.world.id, e.x, e.y, e.w, e.h); c.fillStyle = 'rgba(30,18,10,.86)'; c.fillRect(e.x, e.y + e.h - 92, e.w, 92);
+        c.textAlign = 'left'; c.fillStyle = e.sel ? '#ffe08a' : '#efe1bf'; fit(e.world.name, 58, 310); c.fillText(e.world.name, e.x + 24, e.y + e.h - 44); c.textAlign = 'right'; c.font = `50px ${T.TEXT}`; const n = SET.done(e.world.id); TK.DIFFS.forEach((d, q) => { c.fillStyle = q < n ? '#f2c94c' : '#7a6a55'; c.fillText('\u2605', e.x + e.w - 20 - (TK.DIFFS.length - 1 - q) * 50, e.y + e.h - 44); });
+        c.lineWidth = on || e.sel ? 14 : 5; c.strokeStyle = on ? '#fff1b0' : e.sel ? '#f2c94c' : '#140b05'; c.strokeRect(e.x, e.y, e.w, e.h);
       });
-    });
+      tex.needsUpdate = true;
+    }
+    if (document.fonts) document.fonts.load(`700 90px ${T.PIXEL}`).then(() => draw(), () => {});
 
-    // ---------- Plakat rechts, Kommode mit Einstellungen links ----------
-    const po = TK.poster(H, scene); po.position.set(W / 2, 1.8, -1.2); po.rotation.y = -Math.PI / 2;
-    const k = new THREE.Group(); k.position.set(-W / 2, 0, -1.2); k.rotation.y = Math.PI / 2; scene.add(k);
-    const kb = new THREE.Group(); k.add(kb);
-    const w = SH.w - 0.1, h = 0.32, Dp = SH.d, sw = TM('shelfWood');
-    TK.box(kb, SH.w, 0.45, Dp, 0, 0, Dp / 2, sw, 2); for (const s of [-1, 1]) TK.box(kb, 0.05, 0.85, Dp, s * (SH.w / 2 - 0.025), 0, Dp / 2, sw, 2);
-    TK.box(kb, SH.w, 0.85, 0.05, 0, 0, 0.025, sw, 2); TK.box(kb, SH.w + 0.06, 0.05, Dp + 0.02, 0, 0.82, Dp / 2, sw, 2);
-    TK.bake(kb);
-    const dr = new THREE.Group(); dr.position.set(0, 0.64, Dp); k.add(dr);
-    TK.box(dr, w - 0.01, h, 0.03, 0, -h / 2, 0, sw, 2);
-    for (const s of [-1, 1]) { TK.box(dr, 0.02, h - 0.06, 0.42, s * (w / 2 - 0.02), -h / 2, -0.22, sw, 2); TK.box(dr, 0.07, 0.03, 0.03, s * w * 0.27, 0, 0.025, C(0xd9b23a)); }
-    TK.box(dr, w - 0.04, h - 0.06, 0.02, 0, -h / 2, -0.42, sw, 2); TK.box(dr, w - 0.05, 0.02, 0.42, 0, h / 2 - 0.13, -0.22, TM('crate'), 3);
-    TK.bake(dr);
-    dyn(dr, T.tag(0.6, 0.18, ['Einstellungen']), 0, 0, 0.05);
-    const drawer = { drawerObj: dr };
-    addHit(dr, w, h, 0.04, 0, 0, 0.03, { above: 1.5, hint: () => 'Einstellungen: Schublade auf oder zu', use: () => { drawer.isOpen = !drawer.isOpen; if (TK.sound) TK.sound.play('drawer'); } });
-    TK.fillDrawer(H, drawer, act);
-    colliders.push({ x0: -W / 2, z0: -1.2 - SH.w / 2 - 0.05, x1: -W / 2 + Dp + 0.05, z1: -1.2 + SH.w / 2 + 0.05 });
-    TK.bake(fixed);
+    // ---------- Licht ----------
+    scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x5a4030, 1.0));
+    const spot = new THREE.SpotLight(0xffe2b8, 34, 8, 0.55, 0.6, 1.2); spot.position.set(1.3, 3.4, 0.5); spot.target.position.set(0, 0.7, -1.55); spot.castShadow = true;
+    spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0006; spot.shadow.camera.near = 0.5; spot.shadow.camera.far = 7; scene.add(spot, spot.target);
+    const rim = new THREE.PointLight(0x8fb4ff, 5, 6, 1.4); rim.position.set(-1.6, 1.9, -2.4); scene.add(rim);
 
-    // ---------- Licht (gleich viele Lampen wie in den Levelräumen) ----------
-    scene.add(new THREE.HemisphereLight(L.sky, L.ground, L.hemi), new THREE.AmbientLight(L.sky, 0.25));
-    for (const s of [-1, 1]) { const p = new THREE.PointLight(L.window, 9, 10, 1.4); p.position.set(s * 4.6, 3.6, -2.8); scene.add(p); }
-    const spot = new THREE.SpotLight(L.lamp, 40, 9, 0.9, 0.6, 1.2);
-    spot.position.set(0, Ht - 0.4, 0.5); spot.target.position.set(0, 0.5, -4); spot.castShadow = true;
-    spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0006; spot.shadow.camera.near = 0.3; spot.shadow.camera.far = 9;
-    scene.add(spot, spot.target);
+    const sync = () => { showWorld(); layout(); }; P.on = P.on.filter(f => !f.vr); sync.vr = true; P.on.push(sync); sync();
+    let time = 0;
+    Hs.refresh = () => {};
+    Hs.update = dt => {
+      time += dt; sky.material.uniforms.t.value = time; turn.rotation.y += dt * 0.22; panel.visible = act.inVR(); grow = Math.min(1, grow + dt * 2.6);
+      mini.g.scale.setScalar(1 - Math.pow(1 - grow, 3) * (1 - 0.35 * Math.sin(grow * 9))); 
+      for (const m of mini.men) { const u = m.userData; u.a -= dt * 0.16; m.position.set(Math.cos(u.a) * 0.42, 0.064 + Math.abs(Math.sin(time * 7 + u.a)) * 0.002, Math.sin(u.a) * 0.42); m.rotation.y = -u.a + Math.PI; const w = Math.sin(time * 8 + u.a * 9) * 0.6; if (u.legL) u.legL.rotation.x = w; if (u.legR) u.legR.rotation.x = -w; }
+    };
+    return { world: { colliders: [{ x0: -0.6, z0: -2.15, x1: 0.6, z1: -0.95 }], tableRects: [], spot }, house: Hs };
+  };
 
-    H.refresh = () => { for (const s of H.signs) s.refresh(); };
-    H.update = dt => H.updateDrawer(dt);
-    return { world: { colliders, tableRects: [], spot }, house: H };
+  // ---------- dasselbe Menü am Bildschirm ----------
+  TK.startHtml = function (root, act) {
+    const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+    const btn = (cls, label, sub, use, sel) => { const b = el('button', cls + (sel ? ' sel' : '')); b.type = 'button'; b.append(el('b', '', label)); if (sub) b.append(el('small', '', sub)); if (sel != null) b.setAttribute('aria-pressed', !!sel); b.addEventListener('click', () => { if (TK.sound) { TK.sound.unlock(); TK.sound.play('button'); } use(); }); return b; };
+    function draw() {
+      const last = document.activeElement && root.contains(document.activeElement) ? [...root.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+      root.textContent = '';
+      if (P.page === 'main') {
+        const worlds = el('div', 'worlds'), diffs = el('div', 'diffs');
+        for (const lv of TK.LEVELS) { const b = btn('world', lv.name, null, () => P.setWorld(lv), P.world === lv), cv = el('canvas'); cv.width = 288; cv.height = 204; drawPic(cv.getContext('2d'), lv.id, 0, 0, 288, 204); b.prepend(cv); const n = SET.done(lv.id), s = el('span', 'stars'); s.setAttribute('aria-label', `${n} von ${TK.DIFFS.length} Stufen geschafft`); TK.DIFFS.forEach((d, q) => s.append(el('i', q < n ? 'on' : '', '\u2605'))); b.append(s); worlds.append(b); }
+        TK.DIFFS.forEach((d, q) => { const b = btn('diff', d.name, P.state(q), () => P.setDiff(q), P.diff === q); b.disabled = !P.open(q); if (b.disabled) b.title = `Schaff erst ${TK.WAVES} Wellen auf „${TK.DIFFS[q - 1].name}“.`; diffs.append(b); });
+        root.append(el('h3', '', 'Welt'), worlds, el('h3', '', 'Schwierigkeit'), diffs);
+      } else {
+        const box = el('div', 'diffs two');
+        if (P.page === 'set') for (const key in SET.DEF) box.append(btn('diff', SET.DEF[key].name, SET.label(key), () => { SET.next(key); act.setting(key); P.changed(); }));
+        root.append(el('h3', '', P.page === 'set' ? 'Einstellungen' : 'Anleitung'));
+        if (P.page === 'set') root.append(box);
+        else for (const [h, ...ls] of TK.GUIDE) { const p = el('p'); p.append(el('b', '', h + ': '), ls.join(' ')); root.append(p); }
+      }
+      for (const n of document.querySelectorAll('[data-main]')) n.hidden = P.page !== 'main'; document.querySelector('[data-back]').hidden = P.page === 'main';
+      if (last >= 0) { const b = root.querySelectorAll('button')[last]; if (b) b.focus(); }
+    }
+    for (const n of document.querySelectorAll('[data-page]')) n.addEventListener('click', () => P.show(n.dataset.page));
+    P.on.push(draw); draw();
   };
 })();
 
@@ -2970,14 +3106,28 @@ TK.disposeRoom = function (root) {
         if (dist < Math.max(0.045, sp * dt * 1.2) || life > 4 || this.m.position.y < B.top) { this.done = true; blast(this.last.clone().setY(B.top + 0.02), splash, dmg, t.def.shot, t.def.hit || 'boomsmall', t); }
       });
     }
-    // ---------- Notschlag der Basis: trifft die dichteste Gruppe ----------
-    this.strike = function (dmg, color) {
-      const list = alive(); if (!list.length) return false;
-      const best = list.map(e => [e, list.filter(x => flat(x.pos, e.pos) < 0.4).reduce((n, x) => n + x.hp, 0)]).sort((x, y) => y[1] - x[1])[0][0];
-      const p = best.pos.clone().setY(B.top + 0.02);
-      [0, 0.16, 0.32].forEach((w, i) => later.push({ in: w, run: () => { const z = p.clone().add(V((i - 1) * 0.16, 0, (i % 2) * 0.12)); ray(z.clone().add(V(-0.5, 1.7, 0.2)), z, color, 0.02, 0.4); fx('strike', z, 0.34, color); blast(z, 0.36, dmg / 3 * 1.5, color, 'strike'); } }));
-      return true;
+    // ---------- Fähigkeiten des Spielers (TK.SKILLS): p = Stelle auf dem Feld, k = Stufe ab 0 ----------
+    const zones = [], ice = new THREE.BoxGeometry(1, 1, 1);
+    this.zones = zones;
+    this.skill = function (id, p, k, scale, era) {
+      const d = TK.SKILLS[id], r = d.r[k], c = d.color[era], z = p.clone().setY(B.top + 0.02);
+      if (id === 'strike') [0, 0.14, 0.28].forEach((w, i) => later.push({ in: w, run: () => { const q = z.clone().add(V((i - 1) * r * 0.4, 0, (i % 2) * r * 0.35)); ray(q.clone().add(V(-0.5, 1.7, 0.2)), q, c, 0.02, 0.4); fx('strike', q, r, c); blast(q, r, d.dmg[k] * scale / 2, c, 'strike', this.hero); } }));
+      else if (id === 'freeze') { for (const e of alive()) if (flat(e.pos, z) <= r) { e.stunT = d.time[k] * (e.def.boss ? 0.35 : 1); e.slowT = d.time[k] + 1.5; e.slowMul = 0.6; } fx('freeze', z, r, c); snd('freeze', z); }
+      else if (id === 'boost') { for (const t of C.towers) if (flat(t.pos, z) <= r) { t.boostT = d.time[k]; t.boostK = d.rate; t.boostC = c; fx('level', t.pos, 0.1, c); } fx('strike', z, r, c); snd('boost', z); }
+      else {                                         // Feld bleibt liegen: Spitzen im Kreis, alles darin wird langsam und verletzt
+        const g = new THREE.Group(), m = mat(c), n = 26; for (let i = 0; i < n; i++) { const a0 = i * 2.4, q = Math.sqrt((i + 0.5) / n) * r * 0.94, h = 0.018 + (i % 3) * 0.009, b0 = new THREE.Mesh(ice, m); b0.scale.set(0.005, h, 0.005); b0.position.set(Math.cos(a0) * q, h / 2, Math.sin(a0) * q); b0.rotation.set(Math.sin(i) * 0.5, i, Math.cos(i * 2) * 0.5); g.add(b0); }
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.004, 5, 40), m); ring.rotation.x = Math.PI / 2; g.add(ring); g.position.copy(z).setY(B.top + 0.006); scene.add(g);
+        zones.push({ g, p: z, r, t: d.time[k], tick: 0, dmg: d.dmg[k] * scale, c }); fx('strike', z, r, c); snd('zone', z);
+      }
     };
+    this.hero = { done: 0, kills: 0 };
+    function updateZones(dt) {
+      for (let i = zones.length - 1; i >= 0; i--) {
+        const z = zones[i]; z.t -= dt; z.tick -= dt; const hurt = z.tick <= 0; if (hurt) z.tick = 0.4;
+        for (const e of alive()) if (flat(e.pos, z.p) <= z.r) { e.slowT = Math.max(e.slowT, 0.3); e.slowMul = e.def.boss ? 0.7 : 0.4; if (hurt) { C.damage(e, z.dmg * 0.4, C.arsenal.hero); fx('spark', chest(e), 0.03, z.c); } }
+        z.g.scale.setScalar(Math.min(1, z.t * 2)); if (z.t <= 0) { z.g.traverse(o => { if (o.geometry && o.geometry !== ice) o.geometry.dispose(); }); z.g.removeFromParent(); zones.splice(i, 1); }
+      }
+    }
     // ---------- eigener Flieger (pilot.js) ----------
     this.fireball = function (from, dir, g, dmg, src) {
       let life = 0; const m = shot('fireball', { def: { shot: g.color } }, from, from, null, function (dt) {
@@ -3031,7 +3181,7 @@ TK.disposeRoom = function (root) {
     }
     const goal = V(), want = V(), nose = V();
     function flyUnit(u, dt, time, list) {
-      const d = u.t.def; u.age += dt; u.look -= dt; u.cool -= dt; u.big -= dt;
+      const d = u.t.def; u.age += dt; u.look -= dt; u.cool -= u.t.boostT > 0 ? dt * u.t.boostK : dt; u.big -= dt;
       if (u.tgt && u.tgt.dead) { u.tgt = null; u.look = 0; }
       if (u.look <= 0) { if (u.tgt) u.tgt.hunt--; u.tgt = choose(u, list); if (u.tgt) u.tgt.hunt = (u.tgt.hunt || 0) + 1; u.look = 0.5; }
       const T = u.tgt, w = T ? air.turn : air.speed / 1.15, ang = u.ph + time * w;
@@ -3069,6 +3219,7 @@ TK.disposeRoom = function (root) {
 
     // ---------- pro Bild ----------
     this.update = function (dt, time) {
+      updateZones(dt);
       for (const l of later) if ((l.in -= dt) <= 0) { l.run(); l.done = true; }
       for (let i = later.length - 1; i >= 0; i--) if (later[i].done) later.splice(i, 1);
       if (pool) {
@@ -3089,7 +3240,7 @@ TK.disposeRoom = function (root) {
       });
       mesh.count = beams.length; if (beams.length) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
     };
-    this.clear = function () { beams.length = later.length = 0; };
+    this.clear = function () { beams.length = later.length = 0; for (const z of zones) z.t = 0; updateZones(0); };
   };
 })();
 
@@ -3107,9 +3258,9 @@ TK.disposeRoom = function (root) {
     const self = this, SC = TK.SCALE;
 
     // Figuren-Vorlagen: alle Türme/Ritter eines Typs werden gemeinsam gezeichnet
-    const towerPools = {}, knightPools = {};
+    const towerPools = {}, knightPools = {}, tops = {};
     for (const id in TK.TOWERS) {
-      const m = TK.models[id](); m.scale.setScalar(SC);
+      const m = TK.models[id](); tops[id] = new THREE.Box3().setFromObject(m).max.y; m.scale.setScalar(SC);
       towerPools[id] = new TK.Pool(scene, m, ['head'], B.cols * B.rows);
     }
     for (const id in TK.ENEMIES) {
@@ -3174,7 +3325,7 @@ TK.disposeRoom = function (root) {
       const def = TK.towerStats(type), mesh = towerPools[type].create();
       const hit = new THREE.Mesh(hitGeo, hitMat);        // unsichtbar, nur zum Anzielen
       mesh.add(hit);
-      const t = { type, def, mesh, hit, pos: new THREE.Vector3(), cool: 0, head: mesh.userData.head, spent: def.cost, lvl: 1, mast: null, aim: 0, done: 0, kills: 0 };
+      const t = { type, def, mesh, hit, top: tops[type], pos: new THREE.Vector3(), cool: 0, head: mesh.userData.head, spent: def.cost, lvl: 1, mast: null, aim: 0, done: 0, kills: 0 };
       hit.userData.tower = t;
       this.all.push(t);
       return t;
@@ -3281,7 +3432,8 @@ TK.disposeRoom = function (root) {
 
       // Türme: Ziel = Ritter in Reichweite, der am weitesten gelaufen ist
       for (const t of this.towers) {
-        t.cool -= dt;
+        if (t.boostT > 0) { t.boostT -= dt; if (Math.random() < dt * 5) this.fx('boost', t.pos, 0.06, t.boostC); }
+        t.cool -= t.boostT > 0 ? dt * t.boostK : dt;
         if (t.mesh.userData.spin) t.head.rotation.y += dt * 1.5;
         let best = null, top = -1e9;
         for (const e of this.enemies) {
@@ -3559,10 +3711,9 @@ TK.disposeRoom = function (root) {
       return out;
     }
 
-    const stats = board(512, 400, 0.2, 0.156, 11);
     const hint = board(1024, 240, 0.64, 0.15, 12);
     const note = board(1024, 200, 0.7, 0.137, 13);
-    scene.add(hint.mesh, note.mesh, stats.mesh);
+    scene.add(hint.mesh, note.mesh);
 
     // ---------- Controller mit Voxel-Hand und Laser ----------
     const hands = [0, 1].map(i => {
@@ -3617,7 +3768,7 @@ TK.disposeRoom = function (root) {
         s.addEventListener('end', () => {
           for (const h of hands) release(h, h.grab);
           session = null; vr.active = false; vr.visible = true;
-          for (const m of [stats, hint, note]) m.mesh.visible = false;
+          for (const m of [hint, note]) m.mesh.visible = false; o.palm(0);
           laser.visible = dot.visible = false;
           rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0);
           shadowSize(2048);
@@ -3650,41 +3801,24 @@ TK.disposeRoom = function (root) {
     }).catch(() => {});
 
     // ---------- Anzeigen ----------
-    let drawStats = null;                            // erst zeichnen, wenn die Tafel zu sehen ist
-    vr.setStats = function (S, max) { drawStats = () => paintStats(S, max); };
-    function paintStats(S, max) {
-      const { g } = stats;
-      plate(stats, '#3b2416', '#f2c94c');
-      [['Gold', S.gold], ['Burg', S.hp + ' / ' + max], ['Welle', (S.active ? S.wave : S.next) + ' / ' + TK.WAVES], ['Türme', S.placed + ' / ' + S.slots]].forEach(([k, v], i) => {
-        const y = 78 + i * 70;
-        g.font = '50px ' + TEXT; g.textAlign = 'left'; g.fillStyle = '#efe1bf'; g.fillText(k, 34, y);
-        g.font = '700 50px ' + TEXT; g.textAlign = 'right'; g.fillStyle = '#f2c94c'; g.fillText(v, 478, y);
-      });
-      g.fillStyle = '#1d120a'; g.fillRect(34, 332, 444, 28);
-      g.fillStyle = '#e0584a'; g.fillRect(34, 332, 444 * S.hp / max, 28);
-      stats.tex.needsUpdate = true;
-    }
-    // Geldtafel: erscheint nur, wenn man in die Handfläche schaut
+    // Handmenü: klappt auf, wenn man in die Handfläche schaut (Inhalt in main.js)
     let palmK = 0, palmOn = false;
-    const palm = new THREE.Vector3(), toHead = new THREE.Vector3(), handPos = new THREE.Vector3();
+    const palm = new THREE.Vector3(), toHead = new THREE.Vector3(), handPos = new THREE.Vector3(), palmPos = new THREE.Vector3();
+    const palmSide = () => TK.settings.factor('palm') ? 'right' : 'left';
     function updatePalm(dt) {
-      const side = TK.settings.factor('palm') ? 'right' : 'left', h = byside(side);
+      const side = palmSide(), h = byside(side);
       let see = false;
-      if (h && !h.grab && state.level) {
+      if (h && !h.grab && state.level && !state.cast) {
         // x-Achse des Griffs zeigt bei der linken Hand aus der Handfläche heraus, rechts umgekehrt
         palm.set(side === 'left' ? 1 : -1, 0, 0).transformDirection(h.grip.matrixWorld);
         handPos.setFromMatrixPosition(h.grip.matrixWorld);
         toHead.subVectors(head, handPos).normalize();
-        see = palm.dot(toHead) > (palmOn ? 0.55 : 0.72) && -toHead.dot(fwd) > 0.6;
+        see = palm.dot(toHead) > (palmOn ? 0.35 : 0.68) && -toHead.dot(fwd) > (palmOn ? 0.35 : 0.55);
       }
+      if (see && !palmOn) { vr.pulse(0.3, 30, h); const other = byside(side === 'left' ? 'right' : 'left'); if (other && activeHand !== other.side) { activeHand = other.side; attach(); } }   // die freie Hand zielt
       palmOn = see;
       palmK += ((see ? 1 : 0) - palmK) * Math.min(1, dt * 14);
-      stats.mesh.visible = palmK > 0.03;
-      if (stats.mesh.visible && h) {
-        if (drawStats) { drawStats(); drawStats = null; }
-        stats.mesh.position.copy(handPos).addScaledVector(toHead, 0.09); stats.mesh.position.y += 0.05;
-        stats.mesh.scale.setScalar(palmK); stats.mesh.lookAt(head);
-      }
+      if (palmK > 0.05) { palmPos.copy(handPos).addScaledVector(toHead, 0.05); palmPos.y += 0.25 * palmK; o.palm(palmK, palmPos, head); } else o.palm(0);
     }
     let hintText = '', hasHover = false;
     const hitPoint = new THREE.Vector3();
@@ -3751,6 +3885,10 @@ TK.disposeRoom = function (root) {
     function trigger(h, by) {
       if (!vr.active || frames < 4 || state.mode !== 'play' || state.pilot) return;
       handPoint(h);
+      if (state.cast && !h.grab) {                   // Fähigkeit gewählt: Zeigefinger wirkt, Greiftaste bricht ab
+        if (activeHand !== h.side) { activeHand = h.side; attach(); }
+        vr.pulse(0.4, 40, h); return by === 'select' ? o.cast() : o.uncast();
+      }
       if (h.grab) {                                  // Turm in der Hand und Zeigefinger gedrückt: schießen
         if (h.grab !== by && o.shoot(h.side)) { h.grab = null; vr.pulse(0.6, 50, h); }
         return;
@@ -3786,9 +3924,11 @@ TK.disposeRoom = function (root) {
       fwd.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(q));
     }
 
+    vr.palmOpen = () => palmOn;
+    vr.handAt = v => { const a = active(); return a ? v.set(0, 0, -0.10).applyMatrix4(a.ctl.matrixWorld) : null; };
     vr.recenter = () => { turnV = 0; lifting = false; readHead(); };
     vr.spawn = z => { spawnZ = z; turnV = 0; if (vr.active) frames = 0; };
-    vr.roomChanged = () => { if (vr.active) shadowSize(1024); else drawStats = null; };
+    vr.roomChanged = () => { if (vr.active) shadowSize(1024); };
     vr.dropAll = () => { for (const h of hands) h.grab = h.poke = h.near = null; hint.mesh.visible = false; hintText = ''; };
 
     // ---------- pro Bild ----------
@@ -3843,7 +3983,7 @@ TK.disposeRoom = function (root) {
         h.prev = down;
       }
       if (state.pilot) {                               // im Cockpit: keine Schilder, Laser zum Zielen
-        for (const m of [hint, note, stats]) m.mesh.visible = false; dot.visible = false; laser.visible = true; laser.scale.z = 30; return;
+        for (const m of [hint, note]) m.mesh.visible = false; o.palm(0); dot.visible = false; laser.visible = true; laser.scale.z = 30; return;
       }
       rig.position.y = TK.settings.factor('pose') * lift + TK.settings.height; readHead();   // Sitzen fest erhöht, dazu die eingestellte Höhe
       updatePalm(dt);
@@ -3851,11 +3991,11 @@ TK.disposeRoom = function (root) {
       for (const h of hands) if (h.src && state.mode === 'play') {
         handPoint(h);
         if (h.grab) { o.carry(h.side, h.point, dt); continue; }
-        const near = o.near(h.point);                       // greifbar? kurz antippen lassen
+        const near = palmOn ? null : o.near(h.point);                       // greifbar? kurz antippen lassen
         if (near && near !== h.near) vr.pulse(0.25, 15, h);
         h.near = near;
         if (near && active() === h) busy = true;
-        const p = near ? null : o.poke(h.point);            // Tablett-Knopf mit der Hand drücken
+        const p = near || state.cast ? null : o.poke(h.point, h.side === palmSide());            // Tablett-Knopf mit der Hand drücken
         if (p && p !== h.poke) { vr.pulse(0.6, 40, h); p.ui.use(); }
         h.poke = p;
       }
@@ -3872,8 +4012,7 @@ TK.disposeRoom = function (root) {
         note.mesh.lookAt(head); note.mesh.visible = true;
       } else note.mesh.visible = false;
     };
-    vr.info = { hands, head, stats, note, hint };
-    if (document.fonts) document.fonts.load('48px "Pixelify Sans"').then(() => vr.setStats(state, TK.CFG.game.castleHP)).catch(() => {});
+    vr.info = { hands, head, note, hint };
     return vr;
   };
 })();
@@ -3903,7 +4042,7 @@ TK.disposeRoom = function (root) {
   let seed = 90210; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), rr = (a, b) => a + rnd() * (b - a);
   const T = TK.tex, B = TK.board, CFG = TK.CFG, SC = TK.SCALE;
 
-  /* Zeitalter: era.nice = Mittelalter mit eigenem Raum und eigenen Modellen. Eingangshalle (id null) und die
+  /* Zeitalter: era.nice = Mittelalter mit eigenem Raum und eigenen Modellen. Startbildschirm (id null) und die
      anderen Zeitalter behalten Aufbau und Modelle der Spiellogik und bekommen Material, Licht und Effekte. */
   const era = { id: TK.setEra ? null : 'mittelalter', get nice() { return this.id === 'mittelalter'; }, fresh: true };
   const share = m => { m.userData.shared = true; return m; };           // gemeinsam benutzt: TK.disposeRoom lässt es in Ruhe
@@ -4252,21 +4391,6 @@ TK.disposeRoom = function (root) {
       const g = new THREE.Group(), i = n++; if (i % 3 !== 1) { put(g, cyl(.012, .019, .08, 8), WOODP, 0, .04); for (let k = 0; k < 5; k++) { const c = new THREE.ConeGeometry(.088 - k * .015, .092 - k * .006, 11, 1), p = c.attributes.position; for (let j = 0; j < p.count; j++) if (p.getY(j) < 0) p.setY(j, p.getY(j) + Math.sin(Math.atan2(p.getZ(j), p.getX(j)) * 5.5 + k) * .007); c.computeVertexNormals(); put(g, c, lf[(k + i) % 3], 0, .092 + k * .045, 0, 0, k); } }
       else { put(g, cyl(.013, .021, .11, 8), WOODP, 0, .055); for (const s of [-1, 1]) put(g, cyl(.005, .008, .06, 6), WOODP, s * .022, .105, 0, 0, 0, s * -.7); for (const [x, y, z, r, c] of [[0, .165, 0, .066, 0], [.045, .140, .020, .047, 1], [-.045, .145, -.014, .049, 2], [.008, .140, -.046, .044, 0], [-.012, .150, .044, .042, 1], [-.006, .212, .008, .045, 1]]) { const f = ico(r, 1), p = f.attributes.position; for (let j = 0; j < p.count; j++) { const q = 1 + Math.sin(p.getX(j) * 90 + p.getY(j) * 70) * .07; p.setXYZ(j, p.getX(j) * q, p.getY(j) * q, p.getZ(j) * q); } f.computeVertexNormals(); put(g, f, lf[c], x, y, z, c, x * 30, 0); } } return g; };
   }
-  /* Eingangshalle: goldene Portalrahmen, Fackeln an den Säulen, Leuchter, Banner und Standbilder */
-  const OldLobby = TK.buildLobby;
-  if (OldLobby) TK.buildLobby = function (scene, S, act) {
-    const out = OldLobby.call(this, scene, S, act), W = R.w, D = R.d, H = R.h, g = new THREE.Group(), z = -D / 2, fire = []; scene.add(g);
-    const E = [['ritter', 'mittelalter', 0x9c2f26, GOLD], ['soldat', 'gegenwart', 0x4b5638, steel(0xb8bec6)], ['roboter', 'zukunft', 0x2f6fb0, P(neonHex(0x4fe0ff), 0, .3, 1.5)]];
-    E.forEach(([, , , m], i) => { const x = (i - 1) * 3.72, pw = 2.6, ph = 1.84, py = 2.38; for (const s of [-1, 1]) { put(g, box(pw + .30, .055, .10), m, x, py + s * (ph / 2 + .075), z + .10); put(g, box(.055, ph + .20, .10), m, x + s * (pw / 2 + .075), py, z + .10); for (const q of [-1, 1]) put(g, box(.13, .13, .13), i === 2 ? P(0x2c3344, .5, .4) : m, x + s * (pw / 2 + .075), py + q * (ph / 2 + .075), z + .11); } });
-    for (const x of [-5.6, -1.85, 1.85, 5.6]) { const a = V(x, 2.05, z + .62); put(g, cyl(.018, .030, .42, 10), WOODP, x, a.y - .12, a.z, .22); put(g, cyl(.060, .036, .12, 12), IRON, x, a.y + .08, a.z + .045); put(g, box(.05, .05, .16), IRON, x, a.y - .16, z + .55); put(g, tor(.060, .008, 6, 18), GOLD, x, a.y + .14, a.z + .045, PI / 2); fire.push([V(x, a.y + .13, a.z + .045), .20, 0], [V(x + .02, a.y + .12, a.z + .05), .14, 0]); }
-    { const c = V(0, H - .95, .3); put(g, tor(1.05, .030, 8, 48), IRON, c.x, c.y, c.z, PI / 2, 0, 0, false); put(g, tor(1.05, .012, 6, 48), GOLD, c.x, c.y + .04, c.z, PI / 2, 0, 0, false); for (let i = 0; i < 3; i++) put(g, box(2.1, .024, .034), IRON, c.x, c.y, c.z, 0, i * PI / 3, 0, false); put(g, cyl(.014, .014, .9, 8), IRON, c.x, c.y + .45, c.z, 0, 0, 0, false); for (let i = 0; i < 12; i++) { const a = i / 12 * PI * 2, x = c.x + Math.cos(a) * 1.05, q = c.z + Math.sin(a) * 1.05; put(g, cyl(.045, .030, .02, 12), IRON, x, c.y + .05, q, 0, 0, 0, false); put(g, cyl(.024, .026, .16, 10), P(0xf6e6c4, 0, .55, .12), x, c.y + .14, q, 0, 0, 0, false); fire.push([V(x, c.y + .245, q), .055, 0]); } }
-    // Standbilder der drei Gegner auf Sockeln, dazu Banner
-    const base = era.id; [[-1, 1.7, 1, -PI / 2], [-1, -3.75, 0, .75], [1, -3.75, 2, -.75], [1, 1.7, 0, 0]].forEach(([sx, pz, k, ry], i) => { const x = sx * 6.15, [m, , c] = E[k], st = M('stone', 0xd8cbb8); put(g, box(1.0, .16, 1.0, 1.5, .02), st, x, .08, pz); put(g, box(.80, .46, .80, 1.5, .02), st, x, .39, pz); put(g, box(.92, .08, .92, 1.5, .02), st, x, .66, pz); put(g, box(.82, .02, .82), i === 2 ? P(neonHex(0x4fe0ff), 0, .3, 1.4) : GOLD, x, .61, pz);
-      const f = TK.models[m]({ armor: [0xb08a3c, 0x7d7a55, 0xc6cede][k], cloth: [0x9c2f26, 0x4b5638, 0x4fe0ff][k], scale: 1 }); f.scale.setScalar(7.6); f.position.set(x, .70, pz); f.rotation.y = pz > 0 ? -sx * PI / 2 : ry; f.userData.arm.rotation.x = -.25; g.add(f); out.world.colliders.push({ x0: x - .55, z0: pz - .55, x1: x + .55, z1: pz + .55 }); });
-    for (const s of [-1, 1]) for (const [q, c] of [[-3.75, s < 0 ? 0x9c2f26 : 0x2a5b96], [1.7, s < 0 ? 0x4b5638 : 0x9c2f26]]) banner(g, s * (W / 2 - .04), 3.9, q, -s * PI / 2, c);
-    for (const s of [-1, 1]) { put(g, box(W, .16, .05, 2), M('tableWood'), 0, .08, s * (D / 2 - .03)); put(g, box(.05, .16, D, 2), M('tableWood'), s * (W / 2 - .03), .08, 0); }
-    TK.bake(g); buildFlames(scene, fire); return out;
-  };
   const isOldArm = g => g.children && g.children.some(c => c.isMesh && c.material === T.texMat('skin')) && g.children.some(c => c.isMesh && c.material === T.texMat('sleeve'));
   const thumbSide = g => { const c = g.children.filter(o => o.isMesh && Math.abs(o.position.x) > .02)[0]; return c && c.position.x > 0 ? -1 : 1; };
   const bakeRaw = TK.bake; TK.bake = function (root, skip) { if (isOldArm(root)) { const s0 = thumbSide(root); root.children.filter(c => c.isMesh).forEach(c => c.removeFromParent()); armModel(root, s0, 1.12, .30); } return bakeRaw(root, skip); };
@@ -4488,8 +4612,19 @@ TK.disposeRoom = function (root) {
       if (kind === 'boom') { if (color === 0x4b5638 || color === 0xffd070) { VIS.explosion(vv.copy(p)); if (r > .2) { VIS.dust(vv, 16, 0x8a7a60, .07, .55); for (let i = 0; i < 8; i++) FX.add(p, dirR(.5, .9), { color: 0x4a4038, size: rr(.05, .10), grow: 1.8, life: rr(.8, 1.5), drag: 2.4, alpha: .6 }); } }
         else { FX.add(p, V(), { ...hot(color), size: r * 1.9, life: .18 }); for (let i = 0; i < 12; i++) FX.add(p, dirR(.45, .5), { ...hot(color), size: rr(.02, .05), life: rr(.25, .5), drag: 3 }); VIS.sparks(vv.copy(p), 10, color, .8, .009); boom.color.set(color); boom.position.copy(p).y += .1; boom.intensity = 4; } }
       else if (kind === 'muzzle') { FX.add(p, V(), { ...hot(color), size: r * 1.5, life: .11 }); if (r >= .1) for (let i = 0; i < 7; i++) FX.add(p, V(rr(-.08, .08), rr(.15, .5), rr(-.08, .08)), { color: 0x9a9084, size: rr(.03, .06), grow: 1.8, life: rr(.6, 1.2), drag: 3, alpha: .5 }); }
+      // Turm einschießen: Mündungsfeuer, Rauchspur, Einschlag
+      else if (kind === 'shot') { FX.add(p, V(), { color: 0xffd080, gain: 3.4, size: .42, life: .13, glow: 1 }); for (let i = 0; i < 16; i++) FX.add(p, dirR(.55, .8), { color: i % 2 ? 0x8a8078 : 0xc8bcae, size: rr(.05, .11), grow: 2, life: rr(.4, .9), drag: 3.4, alpha: .55 }); VIS.sparks(vv.copy(p), 16, 0xffb050, 1.3, .012); boom.color.set(0xffa050); boom.position.copy(p); boom.intensity = 7; }
+      else if (kind === 'trail') { FX.add(p, dirR(.05), { color: 0xb8aca0, size: .05, grow: 2.2, life: rr(.35, .6), drag: 2, alpha: .5 }); FX.add(p, dirR(.10), { ...hot(color), size: .03, life: .20 }); }
+      else if (kind === 'slam') {
+        FX.add(p, V(), { color: 0xfff0c8, gain: 3, size: .55, life: .12, glow: 1 });
+        for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283, c = Math.cos(a), q = Math.sin(a); FX.add(vv.set(p.x + c * .06, p.y + .015, p.z + q * .06), V(c * rr(1.3, 1.9), rr(.02, .10), q * rr(1.3, 1.9)), { color: i % 2 ? 0xc4ad8a : 0x9a8464, size: rr(.05, .09), grow: 2.2, life: rr(.40, .75), drag: 4.6, alpha: .62 }); if (i % 2) FX.add(vv, V(c * 2.5, .03, q * 2.5), { ...hot(color), size: .026, life: .30, drag: 3.4 }); }
+        for (let i = 0; i < 22; i++) FX.add(p, dirR(rr(.5, 1.15), 1.1), { color: [0x5a4530, 0x7a6244, 0x3f5a26][i % 3], size: rr(.012, .028), life: rr(.5, .95), gravity: 3.6, drag: .6, floor: 1 });
+        VIS.sparks(vv.copy(p), 14, 0xffc060, 1.2, .012); boom.color.set(0xffb060); boom.position.copy(p).y += .12; boom.intensity = 9;
+      }
       else if (kind === 'spark') { FX.add(p, V(), { ...hot(color), size: r, life: .10 }); VIS.sparks(vv.copy(p), 4, color, .45, .007); }
       else if (kind === 'gun') { FX.add(p, V(), { color: 0xffc860, gain: 3, size: .035, life: .05, glow: 1 }); VIS.dust(vv.copy(to), 2, 0xb0a080, .02, .1); }
+      else if (kind === 'freeze') { for (let i = 0; i < 40; i++) { const a = rnd() * 6.283, q = Math.sqrt(rnd()) * r; FX.add(vv.set(p.x + Math.cos(a) * q, p.y + .01, p.z + Math.sin(a) * q), V(0, rr(.03, .22), 0), { ...hot(color), size: rr(.012, .030), life: rr(.6, 1.6), drag: 1 }); } for (let i = 0; i < 24; i++) { const a = i / 24 * 6.283; FX.add(p, V(Math.cos(a) * r * 2.4, .05, Math.sin(a) * r * 2.4), { color: 0xe8f8ff, size: .06, grow: 1.4, life: .8, drag: 2.6, alpha: .5 }); } boom.color.set(color); boom.position.copy(p).y += .15; boom.intensity = 5; }
+      else if (kind === 'boost') FX.add(vv.set(p.x + rr(-.05, .05), p.y + rr(.02, .1), p.z + rr(-.05, .05)), V(0, .22, 0), { ...hot(color), size: .014, life: .6 });
       else if (kind === 'heal') { for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; FX.add(vv.set(p.x + Math.cos(a) * r * .5, p.y + .02, p.z + Math.sin(a) * r * .5), V(0, .16, 0), { ...hot(color), size: .016, life: .8 }); } }
       else if (kind === 'level') { for (let i = 0; i < 26; i++) { const a = i / 26 * 12.566; FX.add(vv.set(p.x + Math.cos(a) * .07, p.y + i * .004, p.z + Math.sin(a) * .07), V(0, rr(.12, .3), 0), { ...hot(color), size: rr(.012, .022), life: rr(.5, 1) }); } FX.add(vv.set(p.x, p.y + .1, p.z), V(), { ...hot(color), size: .30, life: .2 }); }
       else if (kind === 'rail') { for (let i = 0; i < 22; i++) FX.add(vv.lerpVectors(p, to, i / 21), dirR(.05), { ...hot(color), size: rr(.012, .026), life: rr(.35, .8), drag: 2 }); FX.add(p, V(), { ...hot(color), size: .20, life: .16 }); boom.color.set(color); boom.position.copy(p); boom.intensity = 4; }
@@ -4597,7 +4732,7 @@ TK.disposeRoom = function (root) {
   // level = null in der Eingangshalle, next = gewählte Welle, cleared = höchste geschaffte Welle in diesem Spiel,
   // slots = erlaubte Türme auf dem Tisch, page = aufgeschlagene Anleitungsseite
   const S = TK.state = { gold: 0, hp: 0, wave: 0, next: 1, cleared: 0, active: false, queue: [], timer: 0, speed: 1, goldMul: 1,
-    level: null, diff: 0, won: false, base: {}, pilot: false, auto: 0, strikeT: 0, slots: TK.SLOTS.start, placed: 0, frozen: false, over: false, page: null, mode: 'title', mouseCarry: null };
+    level: null, diff: 0, won: false, base: {}, pilot: false, cast: null, cd: {}, auto: 0, slots: TK.SLOTS.start, placed: 0, frozen: false, over: false, page: null, mode: 'title', mouseCarry: null };
   TK.slotPrice = () => S.slots >= TK.SLOTS.max ? 'ausgebaut' : TK.SLOTS.cost(S.slots) + ' Gold';
 
   // ---------- Renderer & Szene ----------
@@ -4614,30 +4749,29 @@ TK.disposeRoom = function (root) {
   const rig = new THREE.Group();        // in VR: Standpunkt des Spielers, die Kamera ist der Kopf
   rig.add(camera); scene.add(rig);
 
-  // ---------- Räume: Eingangshalle oder Levelraum ----------
+  // ---------- Räume: Startbildschirm oder Levelraum ----------
   const NO_SHELF = { slots: [], hitMeshes: [] };
   const NO_COMBAT = { all: [], towers: [], enemies: [], update() {}, clear() {}, puff() {} };
-  let roomG = null, world, shelf = NO_SHELF, house, combat = NO_COMBAT, wild = null, menu = null, pilot = null, hitMeshes = [];
+  let roomG = null, world, shelf = NO_SHELF, house, combat = NO_COMBAT, wild = null, menu = null, palmM = null, orb = null, pilot = null, stars = null, hitMeshes = [];
   const player = new TK.Player(camera);
   const act = {
     wave: () => startWave(), prev: () => chooseWave(-1), next: () => chooseWave(1), speed: () => toggleSpeed(), freeze: () => freeze(),
     slot: () => buySlot(), setting: k => applySetting(k), toBench: () => mouseDrop({ bench: true }), sellMouse: () => mouseDrop({ sell: true }),
-    sellValue: t => Math.floor(t.spent * CFG.game.sellFactor), era: () => TK.ERAS[S.level.era], lives: () => CFG.game.castleHP,
+    sellValue: t => Math.floor(t.spent * CFG.game.sellFactor), toast: m => toast(m), inVR: () => vr.active, era: () => TK.ERAS[S.level.era], lives: () => CFG.game.castleHP,
     enter: (lv, diff) => {
       if (diff > SET.done(lv.id)) return toast(`Schaff erst ${TK.WAVES} Wellen auf „${TK.DIFFS[diff - 1].name}“.`);
-      snd('portal'); fade(() => loadRoom(lv, diff));
+      SET.last = lv.id; snd('portal'); fade(() => loadRoom(lv, diff));
     },
     leave: () => {
-      if (S.active && !sure('leave', 'Nochmal drücken: Die laufende Welle beginnt dann später von vorn.')) return;
-      if (!S.active) saveRun();
-      snd('door'); fade(() => loadRoom(null));
+      const go = () => { if (!S.active) saveRun(); snd('door'); fade(() => loadRoom(null)); };
+      if (S.active && !S.over) askFirst('Zum Startmenü?', ['Die laufende Welle beginnt dann später von vorn.'], 'Ja, zum Startmenü', go); else go();
     },
   };
 
   function loadRoom(level, diff = 0) {
     for (const k in carries) { if (carries[k].item) carries[k].item.held = false; delete carries[k]; }
     S.mouseCarry = null; showMouseCarry(null); vr.dropAll();
-    if (pilot) pilot.dispose(); pilot = menu = null;
+    if (pilot) pilot.dispose(); pilot = menu = palmM = stars = null; S.cast = null;
     if (roomG) TK.disposeRoom(roomG);
     lastUi = lastSlot = hover = null; bench.fill(null);
     S.level = level; S.diff = diff; S.page = null;
@@ -4659,27 +4793,28 @@ TK.disposeRoom = function (root) {
           updateHud();
         },
       });
-      menu = new TK.Menu(roomG); pilot = new TK.Pilot({ scene, room: roomG, camera, rig, player, state: S, vr, combat, era: level.era });
+      menu = new TK.Menu(roomG); palmM = new TK.Menu(roomG, { hand: true, w: 0.36, h: 1110, max: 15 }); stars = new TK.Stars(roomG);
+      orb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false })); orb.visible = false; roomG.add(orb); pilot = new TK.Pilot({ scene, room: roomG, camera, rig, player, state: S, vr, combat, era: level.era });
       wild = new TK.Wildlife(roomG, level.era, level.scenery || {});
       player.setRoom([...world.colliders, shelf.collider], world.tableRects);
     } else {
       shelf = NO_SHELF; combat = NO_COMBAT; wild = null;
-      ({ world, house } = TK.buildLobby(roomG, S, act));
+      TK.pick.reset(); ({ world, house } = TK.buildStart(roomG, S, act));
       player.setRoom(world.colliders, []);
     }
     hitMeshes = [...shelf.hitMeshes, ...house.hits];
     if (level) {                                 // Basis auf dem Tisch ist anklickbar
       const K = level.castle, h = new THREE.Mesh(new THREE.BoxGeometry((K.c1 - K.c0 + 1) * B.cell, 0.3, (K.r1 - K.r0 + 1) * B.cell), new THREE.MeshBasicMaterial({ visible: false }));
       h.position.copy(B.castle.position); h.position.y += 0.15; roomG.add(h); hitMeshes.push(h);
-      h.userData.ui = { hint: () => `${act.era().base}: ausbauen, Flieger, Notschlag  [Klick: Menü]`, use: () => openBase() };
+      h.userData.ui = { hint: () => `${act.era().base}: Fähigkeiten, Flieger, ausbauen  [Klick: Menü]`, use: () => openBase() };
     }
     applySetting('shadow'); vr.roomChanged(); if (TK.sound) TK.sound.room(level ? level.era : null);
-    player.pos.set(0, 0, level ? 2.9 : 1.2); player.yaw = 0; player.pitch = level ? -0.35 : 0.02;
-    vr.spawn(level ? 2.45 : 0.6);
+    player.pos.set(0, 0, level ? 2.9 : 0.15); player.yaw = 0; player.pitch = level ? -0.35 : -0.42;
+    vr.spawn(level ? 2.45 : 0.05);
     $('stats').hidden = !level;
     if (level) newGame(SET.run(level.id, diff));
     else Object.assign(S, { active: false, over: false, won: false, frozen: false });
-    updateHud();
+    updateHud(); if (!level && !vr.active) showTitle();
   }
 
   // Schwarzblende: das Bild wird dunkel, dann wird der Raum getauscht
@@ -4705,9 +4840,11 @@ TK.disposeRoom = function (root) {
     near: p => { const t = nearest(p); return t && (t.tower || t.item); },
     pilot: (...x) => pilot && pilot.stick(...x), eject: () => eject(),
     grab: (hand, p, by) => grab(hand, p, by), carry: (hand, p, dt) => moveCarry(hand, p, dt), release: (hand, p) => letGo(hand, p),
-    poke: p => pokeButton(p),
+    poke: (p, own) => (!own && palmM && palmM.touch(p)) || pokeButton(p),
+    palm: (k, p, look) => { if (!palmM) return; if (k) palmM.show(handModel, p, look, k); else palmM.close(); },
+    cast: () => castNow(), uncast: () => uncast(),
     onStart: () => { if (pilot) pilot.leave(); if (document.pointerLockElement) document.exitPointerLock(); mouseDrop(null); resume(); if (TK.sound) TK.sound.unlock(); },
-    onEnd: () => { if (pilot) pilot.leave(); resize(); showPanel('pause'); },
+    onEnd: () => { if (pilot) pilot.leave(); resize(); if (S.level) showPanel('pause'); else showTitle(); },
   });
 
   // Spielstand: wird zwischen den Wellen gespeichert
@@ -4715,7 +4852,7 @@ TK.disposeRoom = function (root) {
     if (!S.level || S.over) return;
     SET.setRun(S.level.id, S.diff, !S.cleared && !combat.all.length ? null : {
       gold: S.gold, hp: S.hp, next: S.next, cleared: S.cleared, slots: S.slots,
-      towers: combat.towers.map(t => [t.type, t.c, t.r, ...grade(t)]), base: { ...S.base },
+      towers: combat.towers.map(t => [t.type, t.c, t.r, ...grade(t)]), base: { ...S.base, skills: { ...S.base.skills } },
       bench: combat.all.filter(t => !t.placed).map(t => [t.type, ...grade(t)]),
     });
   }
@@ -4728,9 +4865,9 @@ TK.disposeRoom = function (root) {
     combat.clear(); bench.fill(null);
     const d = TK.DIFFS[S.diff];
     Object.assign(S, { gold: d.startGold, goldMul: d.gold, hp: CFG.game.castleHP, wave: 0, next: 1, cleared: 0, active: false, queue: [], timer: 0,
-      slots: TK.SLOTS.start, frozen: false, over: false, won: false, base: { craft: false, treasury: 0, strike: false, auto: false, repairs: 0 }, auto: 0, strikeT: 0 });
+      slots: TK.SLOTS.start, frozen: false, over: false, won: false, base: { craft: false, treasury: 0, auto: false, repairs: 0, skills: {} }, cd: {}, cast: null, auto: 0 });
     if (run) {
-      Object.assign(S, { gold: run.gold, hp: run.hp, next: run.next, cleared: run.cleared, slots: run.slots, wave: run.cleared }); Object.assign(S.base, run.base);
+      Object.assign(S, { gold: run.gold, hp: run.hp, next: run.next, cleared: run.cleared, slots: run.slots, wave: run.cleared }); Object.assign(S.base, run.base); S.base.skills = { ...(run.base && run.base.skills) }; if (S.base.strike) { S.base.skills.strike = S.base.skills.strike || 1; delete S.base.strike; }   // früher: Notschlag
       for (const [type, c, r, ...g] of run.towers) if (TK.TOWERS[type] && B.canBuild(c, r)) combat.place(regrade(combat.makeTower(type), g), c, r);
       run.bench.slice(0, bench.length).forEach((x, i) => { const [type, ...g] = [].concat(x), t = regrade(combat.makeTower(type), g); bench[i] = t; house.benchPos(i, t.mesh.position); });
       toast(`Weiter bei Welle ${S.next}.`);
@@ -4775,9 +4912,9 @@ TK.disposeRoom = function (root) {
       updateHud(); if (S.pilot) eject();            // Einsatz gilt für eine Welle
     }
   }
-  // Automatik und Ladezeit des Notschlags
+  // Automatik und Ladezeit der Fähigkeiten
   function updateBase(dt) {
-    if (S.strikeT > 0) S.strikeT = Math.max(0, S.strikeT - dt);
+    for (const k in S.cd) S.cd[k] = Math.max(0, S.cd[k] - dt);
     if (S.auto > 0 && !S.active && !S.over && (S.auto -= dt) <= 0) startWave();
   }
   function win() {
@@ -4831,7 +4968,7 @@ TK.disposeRoom = function (root) {
       else if (cost != null) TK.MASTERY[t.type].forEach((m, i) => upTo(3, i, m.name, '', `${m.name}: ${m.desc}`, i ? 'blue' : 'pink'));
       if (t.type !== 'flyer') b.push({ label: 'Ziel: ' + TK.AIMS[t.aim], sub: 'auf wen zuerst schießen', tone: 'blue', hint: 'Reihenfolge der Ziele ändern', use: () => { t.aim = (t.aim + 1) % TK.AIMS.length; snd('click'); } });
       if (!vr.active) b.push({ label: 'Umstellen', sub: S.active ? 'nur zwischen den Wellen' : 'in die Hand nehmen', off: S.active, tone: 'grey', use: () => { if (S.active) return nope('Umstellen geht nur zwischen den Wellen.'); menu.close(); mouseTake(t); } });
-      b.push({ label: 'Verkaufen', sub: `+${act.sellValue(t)} Gold`, tone: 'red', hint: 'Du bekommst 70 % von allem zurück, was du bezahlt hast', use: () => { const v = act.sellValue(t); S.gold += v; combat.puff(t.pos, 0xd9b23a, 12); snd('sell', t.pos); combat.destroy(t); menu.close(); toast(`Verkauft: +${v} Gold`); updateHud(); } });
+      b.push({ label: 'Verkaufen', sub: `+${act.sellValue(t)} Gold`, tone: 'red', hint: 'Du bekommst 70 % von allem zurück, was du bezahlt hast', use: () => askSell(t, t.pos) });
       const m = t.mast != null ? TK.MASTERY[t.type][t.mast] : null;
       return { title: `${base.name} ${'★'.repeat(t.lvl)}${m ? ' ' + m.name : ''}`, buttons: b, lines: [
         `Schaden ${num(d.dmg)}   ·   ${num(d.rate)} pro Sekunde   ·   ${d.range > 4 ? 'ganzer Tisch' : 'Reichweite ' + num(d.range / B.cell) + ' Felder'}`,
@@ -4839,41 +4976,121 @@ TK.disposeRoom = function (root) {
         `Besiegt: ${t.kills}   ·   Schaden bisher: ${Math.round(t.done)}`] };
     });
   }
+  // Sicherheitsabfrage. „Ja“ reagiert erst nach einer Sekunde, damit ein zittriger Doppelklick nichts auslöst.
+  function askFirst(title, lines, yes, fn, pos, up = 0.30) {
+    if (!pos) { const h = vr.active ? vr.info.head : camera.position; camera.getWorldDirection(vA).setY(0).normalize(); pos = h.clone().addScaledVector(vA, 1.25); pos.y = h.y - 0.5; up = 0; }
+    const t0 = performance.now(), ready = () => performance.now() - t0 > 1000;
+    menu.open(pos, up, () => ({ title, lines, cols: 1, buttons: [
+      { label: 'Nein, abbrechen', tone: 'green', use: () => { if (performance.now() - t0 > 350) menu.close(); } },
+      { label: yes, sub: ready() ? 'ein Klick genügt' : 'einen Moment …', tone: 'red', off: !ready(), use: () => { if (ready()) { menu.close(); fn(); } } }] }));
+  }
+  function askSell(t, pos) {
+    const v = act.sellValue(t);
+    askFirst(`${t.def.name} verkaufen?`, [`Stufe ${t.lvl}, bezahlt: ${t.spent} Gold`, `Du bekommst ${v} Gold zurück.`], `Ja, für ${v} Gold verkaufen`, () => {
+      if (!combat.all.includes(t) || Object.values(carries).some(c => c.t === t)) return;
+      const i = bench.indexOf(t); if (i >= 0) bench[i] = null; t.fly = null;
+      S.gold += v; combat.puff(t.mesh.position, 0xd9b23a, 12); snd('sell', t.mesh.position); combat.destroy(t); toast(`Verkauft: +${v} Gold`); updateHud(); if (!S.active) saveRun();
+    }, pos);
+  }
   function upgrade(t, lvl, mast, cost) {
     if (S.gold < cost) return nope('Nicht genug Gold.');
     S.gold -= cost; t.spent += cost; t.lvl = lvl; t.mast = mast; combat.retune(t); combat.fx('level', t.pos, 0.1, mast != null ? 0xff8ae0 : 0xffd860);
     snd(mast != null ? 'master' : 'upgrade', t.pos); vr.pulse(0.6, 70); updateHud(); if (!S.active) saveRun();
   }
 
-  // ---------- Menü der Basis ----------
-  function openBase() {
-    const X = TK.BASE;
+  // ---------- Menü der Basis: Hauptseite und Seite "Fähigkeiten" ----------
+  const skillName = id => TK.SKILLS[id].names[S.level.era];
+  function openBase(page = 'main') {
+    const X = TK.BASE; let at = page;
     menu.open(B.castle.position, 0.42, () => {
       const b = [], s = S.base, dragon = pilot.name === 'Drache';
       const buy = (label, sub, cost, hint, tone, fn) => b.push({ label, sub: `${sub}${cost} Gold`, tone, off: S.gold < cost || S.over, hint, use: () => { if (S.gold < cost) return nope('Nicht genug Gold.'); S.gold -= cost; fn(); snd('upgrade', B.castle.position); vr.pulse(0.6, 70); updateHud(); if (!S.active) saveRun(); } });
+      if (at === 'skills') {
+        for (const id in TK.SKILLS) {
+          const K = TK.SKILLS[id], l = s.skills[id] || 0;
+          if (l >= 3) b.push({ label: `${skillName(id)} ★★★`, sub: 'voll ausgebaut', off: true, use() {} });
+          else buy(l ? `${skillName(id)} ${'★'.repeat(l)} → ${'★'.repeat(l + 1)}` : skillName(id), l ? 'verbessern, ' : 'freischalten, ', K.cost[l], `${skillName(id)}: ${K.desc}`, ['red', 'blue', 'green', 'gold'][Object.keys(TK.SKILLS).indexOf(id)], () => { s.skills[id] = l + 1; if (!l) toast(vr.active ? `${skillName(id)}: im Handmenü wählen, dann aufs Feld zielen.` : `${skillName(id)}: Taste ${Object.keys(TK.SKILLS).indexOf(id) + 1}, dann aufs Feld klicken.`); });
+        }
+        b.push({ label: 'Zurück', tone: 'grey', use: () => { at = 'main'; snd('click'); } });
+        return { title: `Fähigkeiten   ·   Gold ${S.gold}`, buttons: b, lines: Object.values(TK.SKILLS).map(K => `${K.names[S.level.era]}: ${K.desc}`) };
+      }
+      b.push({ label: 'Fähigkeiten', sub: `${Object.values(s.skills).filter(Boolean).length} von 4 freigeschaltet`, tone: 'blue', hint: 'Vom Tischrand aus selbst eingreifen', use: () => { at = 'skills'; snd('click'); } });
       if (!s.craft) buy(`${pilot.name}${dragon ? 'n' : ''} kaufen`, 'selbst fliegen, ', X.craft, 'Einsteigen, über das Feld fliegen und selbst schießen', 'green', () => { s.craft = true; });
       else b.push({ label: dragon ? 'Drachen reiten' : 'Einsteigen', sub: S.active ? 'für diese Welle' : `startet Welle ${S.next}`, tone: 'green', off: S.over, hint: `${pilot.name}: für diese Welle selbst fliegen, aussteigen geht jederzeit`, use: () => board() });
-      if (!s.strike) buy('Notschlag', 'Angriff von oben, ', X.strike, 'Trifft auf Knopfdruck die dichteste Gruppe', 'blue', () => { s.strike = true; S.strikeT = 0; });
-      else b.push({ label: 'Notschlag!', sub: S.strikeT > 0 ? `lädt noch ${Math.ceil(S.strikeT)} s` : S.active ? 'bereit' : 'nur während einer Welle', off: S.strikeT > 0 || !S.active, tone: 'red', hint: 'Trifft die dichteste Gruppe von Gegnern', use: () => strike() });
       if (s.treasury < X.treasury.length) buy(`Schatzkammer ${s.treasury + 1}`, `+${Math.round(X.treasuryGain * 100)} % Gold, `, X.treasury[s.treasury], 'Mehr Gold für jeden besiegten Gegner', 'gold', () => { s.treasury++; });
       else b.push({ label: 'Schatzkammer voll', sub: `+${Math.round(X.treasuryGain * 300)} % Gold`, off: true, use() {} });
       if (S.hp >= CFG.game.castleHP) b.push({ label: 'Reparieren', sub: 'nichts beschädigt', off: true, use() {} });
       else buy('Reparieren', `+${X.repairHp} Leben, `, X.repair(s.repairs || 0), 'Stellt Leben der Basis wieder her', 'gold', () => { s.repairs = (s.repairs || 0) + 1; S.hp = Math.min(CFG.game.castleHP, S.hp + X.repairHp); });
-      b.push({ label: 'Automatik: ' + (s.auto ? 'an' : 'aus'), sub: 'nächste Welle startet von allein', tone: 'grey', hint: 'Wellen automatisch starten', use: () => { s.auto = !s.auto; S.auto = s.auto && !S.active && S.cleared ? X.autoPause : 0; snd('click'); } });
+      b.push({ label: 'Automatik: ' + (s.auto ? 'an' : 'aus'), sub: 'nächste Welle startet von allein', tone: 'grey', hint: 'Wellen automatisch starten', use: () => toggleAuto() });
       return { title: `${act.era().base}: ${S.hp} von ${CFG.game.castleHP} Leben`, buttons: b, lines: [`Gold ${S.gold}   ·   Zinsen am Wellenende: ${Math.round(X.interest * 100)} %, höchstens ${X.interestMax}`] };
     });
   }
-  function strike() {
-    if (!S.base.strike || S.strikeT > 0 || !S.active) return nope('Der Notschlag ist noch nicht bereit.');
-    const color = { mittelalter: 0xff8a2a, gegenwart: 0xffd070, zukunft: 0x4fe0ff }[S.level.era];
-    if (combat.arsenal.strike(26 * TK.hpCurve(S.wave) * TK.DIFFS[S.diff].hp, color)) S.strikeT = TK.BASE.strikeTime;
+  function toggleAuto() { const s = S.base; s.auto = !s.auto; S.auto = s.auto && !S.active && S.cleared ? TK.BASE.autoPause : 0; snd('click'); }
+
+  // ---------- Handmenü: alles vom Tablett, dazu Türme kaufen und Fähigkeiten ----------
+  let tab = 'wave';
+  const skillState = id => { const l = S.base.skills[id] || 0, cd = S.cd[id] || 0; return { l, cd, ready: l > 0 && cd <= 0 && !S.over }; };
+  function handModel() {
+    const b = [['wave', 'Welle'], ['shop', 'Türme'], ['skills', 'Fähigkeiten']].map(([k, n]) => ({ label: n, tone: tab === k ? 'gold' : 'grey', use: () => { tab = k; snd('click'); } }));
+    const add = (label, sub, tone, use, off, fill) => b.push({ label, sub, tone, use, off, fill });
+    const btn = fn => () => { snd('button'); fn(); };
+    if (tab === 'wave') {
+      add(S.over ? 'Neues Spiel' : S.active ? `Welle ${S.wave}` : `Welle ${S.next}`, S.over ? 'von vorn' : S.active ? 'läuft' : 'starten', 'red', btn(() => startWave()), S.active);
+      add('Zurück', 'frühere Welle', 'blue', btn(() => chooseWave(-1)), S.active); add('Vor', 'spätere Welle', 'blue', btn(() => chooseWave(1)), S.active);
+      add(`Tempo x${S.speed}`, 'umschalten', 'gold', btn(() => toggleSpeed())); add(S.frozen ? 'Weiter' : 'Pause', S.frozen ? 'weiterspielen' : 'anhalten', 'grey', btn(() => freeze())); add('Automatik', S.base.auto ? (S.auto > 0 ? `in ${Math.ceil(S.auto)} s` : 'an') : 'aus', S.base.auto ? 'green' : 'grey', () => toggleAuto());
+      add('Turmplatz +1', TK.slotPrice(), 'green', btn(() => buySlot()), S.slots >= TK.SLOTS.max || S.gold < TK.SLOTS.cost(S.slots)); add(act.era().base, 'Menü öffnen', 'pink', btn(() => openBase()));
+      add(S.base.craft ? 'Einsteigen' : pilot.name, S.base.craft ? (S.active ? 'jetzt fliegen' : 'startet Welle') : `${TK.BASE.craft} Gold`, 'green', () => { if (S.base.craft) return board(); openBase(); }, S.over);
+      add('Neu beginnen', 'von vorn', 'grey', btn(() => restart())); add('Einstellungen', 'Ton, Höhe, Drehen', 'grey', () => { tab = 'set'; snd('click'); }); add('Startmenü', 'Welt wählen', 'grey', btn(() => act.leave()));
+    } else if (tab === 'set') { for (const k in SET.DEF) add(SET.DEF[k].name, SET.label(k), 'gold', () => { SET.next(k); applySetting(k); snd('item'); for (const it of house.items) it.tag.redraw(); }); }
+    else if (tab === 'shop') for (const s of shelf.slots) { if (s.kind === 'tower') { const d = TK.TOWERS[s.id]; add(d.name, `${d.cost} Gold`, 'green', () => buyTower(s), S.gold < d.cost || S.over); } }
+    else for (const id in TK.SKILLS) { const q = skillState(id); add(skillName(id), !q.l ? 'in der Basis kaufen' : q.cd > 0 ? `lädt ${Math.ceil(q.cd)} s` : '★'.repeat(q.l) + ' bereit', q.l ? ['red', 'blue', 'green', 'gold'][Object.keys(TK.SKILLS).indexOf(id)] : 'grey', () => q.l ? pickSkill(id) : openBase('skills'), q.l && !q.ready, q.l && q.cd > 0 ? 1 - Math.round(q.cd / TK.SKILLS[id].cd * 20) / 20 : null); }
+    return { title: `Gold ${S.gold}   ·   Welle ${S.active ? S.wave : S.next}/${TK.WAVES}`, cols: 3, buttons: b, lines: [
+      `${act.era().base} ${S.hp}/${CFG.game.castleHP}   ·   Türme ${S.placed}/${S.slots}   ·   Ablage ${combat.all.length - S.placed}/${bench.length}`,
+      tab === 'set' ? 'Antippen zum Umschalten' : tab === 'skills' ? 'Wählen, dann vom Tischrand aufs Feld zielen' : tab === 'shop' ? 'Gekaufte Türme landen auf der Ablage' : S.active ? `Noch ${combat.enemies.length + S.queue.length} Gegner` : 'Es kommen: ' + TK.wavePreview(S.next, TK.DIFFS[S.diff], S.level.era)] };
+  }
+
+  // ---------- Fähigkeiten vom Tischrand aus wirken ----------
+  function pickSkill(id) {
+    const q = skillState(id);
+    if (!q.l) return nope('Schalte die Fähigkeit erst in der Basis frei.');
+    if (S.cast === id) return uncast();
+    if (!q.ready) return nope(`${skillName(id)} lädt noch ${Math.ceil(q.cd)} Sekunden.`);
+    if (carries.left || carries.right || carries.mouse) return nope('Stell erst den Turm ab.');
+    if (!nearTable()) return nope('Stell dich dafür an den Tischrand.');
+    S.cast = id; menu.close(); snd('aim'); orb.material.color.set(TK.SKILLS[id].color[S.level.era]);
+    toast(`${skillName(id)}: aufs Feld zielen und ${vr.active ? 'Zeigefinger drücken, Greiftaste bricht ab.' : 'klicken, Rechtsklick bricht ab.'}`);
+  }
+  function uncast() { if (S.cast) { S.cast = null; snd('click'); } }
+  function castNow() {
+    updateHover(); const id = S.cast; if (!id) return;
+    if (!hover || !hover.cast) return nope('Ziel auf das Spielfeld.');
+    if (!nearTable()) { S.cast = null; return nope('Stell dich dafür an den Tischrand.'); }
+    const l = S.base.skills[id] - 1, wave = S.active ? S.wave : S.next;
+    combat.arsenal.skill(id, hover.cast, l, id === 'zone' || id === 'strike' ? TK.hpCurve(wave) * TK.DIFFS[S.diff].hp : 1, S.level.era);
+    S.cd[id] = TK.SKILLS[id].cd; S.cast = null; vr.pulse(1, 120); updateHud();
+  }
+  // Leiste am Bildschirm (nur PC): Fähigkeiten mit Taste und Ladezeit
+  const bar = document.createElement('div'); bar.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:10px;pointer-events:none;font:600 15px system-ui,sans-serif;color:#fff1c8;z-index:3'; document.body.appendChild(bar);
+  let barKey = '';
+  function updateBar() {
+    const on = S.level && S.mode === 'play' && !vr.active && !S.pilot && Object.values(S.base.skills || {}).some(Boolean);
+    const list = on ? Object.keys(TK.SKILLS).map((id, i) => ({ i, id, ...skillState(id) })).filter(q => q.l) : [], k = JSON.stringify([S.level && S.level.era, list.map(q => [q.id, q.l, Math.ceil(q.cd)]), S.cast]);
+    if (k === barKey) return; barKey = k;
+    bar.innerHTML = list.map(q => `<div style="background:#1a0e07d9;border:2px solid ${S.cast === q.id ? '#fff1b0' : q.ready ? '#c8923a' : '#4a3a2a'};border-radius:9px;padding:7px 12px;opacity:${q.ready ? 1 : 0.6}"><b style="color:#ffcf5a">${q.i + 1}</b> ${skillName(q.id)}${q.cd > 0 ? ' ' + Math.ceil(q.cd) + ' s' : ''}</div>`).join('');
+    $('hint').style.marginBottom = list.length ? '44px' : '';
+  }
+  // Kugel in der Hand, solange eine Fähigkeit gewählt ist
+  function updateCast(time) {
+    updateBar(); if (!orb) return; orb.visible = !!S.cast && !S.pilot; if (!orb.visible) return;
+    if (vr.active) { if (!vr.handAt(orb.position)) orb.visible = false; } else { camera.getWorldDirection(vA); orb.position.copy(camera.position).addScaledVector(vA, 0.55); orb.position.y -= 0.20; }
+    orb.scale.setScalar(1 + Math.sin(time * 9) * 0.14); if (Math.random() < 0.4) combat.fx('boost', orb.position.clone().setY(orb.position.y - 0.05), 0.02, TK.SKILLS[S.cast].color[S.level.era]);
   }
 
   // ---------- selbst fliegen (pilot.js) ----------
   function board() {
     if (S.over || fading || S.pilot || !S.base.craft) return;
     if (carries.left || carries.right || carries.mouse) return nope('Stell erst den Turm ab.');
-    menu.close(); snd('portal');
+    menu.close(); S.cast = null; snd('portal');
     fade(() => { pilot.enter(); if (!S.active) startWave(true); if (!vr.active) toast('W A S D fliegen, Leertaste und C hoch und runter, Maus zielen und schießen, E aussteigen'); });
   }
   function eject() {                             // jederzeit, der Flieger kehrt allein zur Basis zurück
@@ -4900,23 +5117,31 @@ TK.disposeRoom = function (root) {
   const onTable = (t, c, r) => { combat.place(t, c, r); snd('place', t.pos); if (wild) wild.scare(c, r); };
   const whyNot = ({ c, r }) => !B.canBuild(c, r) ? ({ 5: 'Auf dem Wasser kann kein Turm stehen.', 6: 'Hier steht ein Baum.' }[B.grid[c] && B.grid[c][r]] || 'Hier kann kein Turm stehen.')
     : !roomLeft() ? `Nur ${S.slots} Türme erlaubt. Kauf einen Turmplatz dazu.` : null;
-  // Turm im Bogen auf ein Feld schießen. Das Feld ist reserviert, bis er landet.
+  // Turm auf ein Feld schießen: Abschuss, hoher Bogen, Einschlag. Das Feld ist reserviert, bis er landet.
+  let shake = 0;
   function launch(t, cell, hand) {
-    combat.reserve(t, cell.c, cell.r); snd('launch', t.mesh.position);
-    const from = t.mesh.position.clone(), to = B.toWorld(cell.c, cell.r), d = from.distanceTo(to);
-    t.fly = { from, to, k: 0, speed: 1 / (0.3 + d * 0.13), high: 0.25 + d * 0.16, spin: t.mesh.rotation.y, land: () => {
-      combat.unreserve(t); onTable(t, cell.c, cell.r); combat.puff(t.pos, 0x9b8a6a, 10); vr.thud(hand); updateHud();
+    const from = t.mesh.position.clone(), to = B.toWorld(cell.c, cell.r), d = from.distanceTo(to), tint = TK.TOWERS[t.type].shot || 0xffc060;
+    combat.reserve(t, cell.c, cell.r); snd('shoot', from); combat.fx('shot', from, 0.2, tint); vr.thud(hand);
+    t.fly = { from, to, k: 0, speed: 1 / (0.46 + d * 0.11), high: 0.50 + d * 0.16, spin: t.mesh.rotation.y, tint, land: () => {
+      combat.unreserve(t); combat.retune(t); combat.place(t, cell.c, cell.r); t.born = 1; t.slam = 1; if (wild) wild.scare(cell.c, cell.r);
+      snd('slam', t.pos); combat.fx('slam', t.pos, 0.3, tint); vr.pulse(1, 220); shake = 1;
+      for (const o of combat.towers) if (o !== t) { const q = o.pos.distanceTo(t.pos); if (q < 0.7) o.hop = { t: 0, d: q * 0.12, h: 0.035 * (1 - q / 0.7) }; }   // Nachbarn hüpfen
+      updateHud();
     } };
+  }
+  // nach dem Einschlag: gestaucht nachfedern, Nachbarn hüpfen
+  function updateSlam(dt) {
+    for (const t of combat.towers) {
+      if (t.slam > 0) { t.slam = Math.max(0, t.slam - dt * 1.7); const u = 1 - t.slam, k = 1 - 0.55 * Math.exp(-u * 5) * Math.cos(u * 19), b = t.mesh.userData.base || TK.SCALE; if (t.slam) t.mesh.scale.set(b * (1.6 - 0.6 * k), b * k, b * (1.6 - 0.6 * k)); else t.mesh.scale.setScalar(b); }
+      if (t.hop) { const h = t.hop; h.t += dt; const u = (h.t - h.d) / 0.26; t.mesh.position.y = t.pos.y + (u > 0 && u < 1 ? Math.sin(u * Math.PI) * h.h : 0); if (u >= 1) t.hop = null; }
+    }
+    shake = Math.max(0, shake - dt * 4); if (shake && !vr.active && !S.pilot) camera.position.y += Math.sin(shake * 28) * 0.014 * shake;   // nur am Bildschirm, in VR wird einem davon schlecht
   }
   // Ziel: { cell } | { cell, fly } | { bench, slot } | { sell } | null (= zurück, wo er herkam)
   function drop({ t, from }, to, hand) {
     const no = to && to.cell && whyNot(to.cell);
-    if (to && to.sell) {
-      const v = Math.floor(t.spent * CFG.game.sellFactor);
-      S.gold += v; combat.puff(t.hidden ? house.sellPos : t.mesh.position, 0xd9b23a, 12); combat.destroy(t); snd('sell', house.sellPos); toast(`Verkauft: +${v} Gold`);
-    } else if (to && to.cell && !no) {
-      if (to.fly) launch(t, to.cell, hand); else { onTable(t, to.cell.c, to.cell.r); vr.thud(hand); }
-    } else {
+    if (to && to.cell && !no) launch(t, to.cell, hand);
+    else {                                       // auch beim Verkaufen geht der Turm erst zurück, dann kommt die Rückfrage
       if (no) nope(no);
       if (!(to && to.bench) && from.c != null && !whyNot(from)) onTable(t, from.c, from.r);
       else {
@@ -4926,7 +5151,7 @@ TK.disposeRoom = function (root) {
       }
     }
     t.hidden = false;
-    updateHud();
+    updateHud(); if (to && to.sell) askSell(t, vr.active ? house.sellPos : null);
   }
   // Greifen geht nur, wenn man nah genug am Tisch steht
   const nearTable = () => player.tableDist(vr.active ? vr.info.head : player.pos) <= CFG.player.grabDist;
@@ -4958,7 +5183,7 @@ TK.disposeRoom = function (root) {
   }
   function grabFar(hand, by) {                       // Turm mit dem Laser in die Hand holen
     if (!S.level || !vr.aim(ray, hand)) return false;
-    const h = ray.intersectObjects([...hitMeshes, ...menu.live(), ...combat.all.filter(t => !t.hidden && !t.fly).map(t => t.hit)], false)[0];
+    const h = ray.intersectObjects([...hitMeshes, ...menu.live(), ...palmM.live(), ...combat.all.filter(t => !t.hidden && !t.fly).map(t => t.hit)], false)[0];
     const t = h && h.object.userData.tower; if (t && t.placed && by === 'select') return false;
     if (!t || Object.values(carries).some(c => c.t === t)) return false;
     if (!nearTable()) { nope(TOO_FAR); return false; }
@@ -5051,9 +5276,13 @@ TK.disposeRoom = function (root) {
       if (own) { const to = aimTarget(own); if (to && to.point) lastHit = { point: to.point, distance: to.point.distanceTo(ray.ray.origin) }; return to && to.cell ? { cell: to.cell, throwing: true } : null; }
       if (vr.busy || !vr.aim(ray)) return null;
     } else { ray.setFromCamera(center, camera); ray.far = CFG.player.reach; }
+    if (S.cast) {                                // zielen mit einer Fähigkeit: nur das Feld zählt
+      const h = ray.intersectObject(world.felt, false)[0]; if (!h) return null;
+      lastHit = h; return { cast: h.point.clone() };
+    }
     const open = house.drawer.open > 0.5;
     const list = hitMeshes.filter(m => open || !house.items.some(i => i.hit === m));
-    const hits = ray.intersectObjects([...list, ...(menu ? menu.live() : []), ...(world.felt ? [world.felt] : []), ...combat.all.filter(t => !t.hidden).map(t => t.hit)], false);
+    const hits = ray.intersectObjects([...list, ...(menu ? [...menu.live(), ...palmM.live()] : []), ...(world.felt ? [world.felt] : []), ...combat.all.filter(t => !t.hidden).map(t => t.hit)], false);
     if (!hits.length) return null;
     const h = hits[0], u = h.object.userData;
     lastHit = h;
@@ -5095,6 +5324,8 @@ TK.disposeRoom = function (root) {
     } else if (ui) {
       hint = ui.hint();
       if (ui.above) above = ui.above; else if (lastHit.point.z < -4) above = Math.max(lastHit.point.y, 2.35) + 0.45;
+    } else if (hover && hover.cast) {
+      const K = TK.SKILLS[S.cast]; B.showRange(hover.cast, K.r[S.base.skills[S.cast] - 1]); hint = `${skillName(S.cast)} wirken  [Klick]`;
     } else if (hover) {
       const { cell, tower } = hover;
       if (hover.throwing) hint = whyNot(cell) || 'Loslassen: Turm hierhin schießen';
@@ -5118,7 +5349,7 @@ TK.disposeRoom = function (root) {
       const to = carryTarget(k);
       if (to && to.cell) previewAt(to.cell.c, to.cell.r, c.t.def);
     }
-    if (vr.active && menu && menu.isOpen) hint = '';      // das Schild würde das Menü verdecken
+    if (vr.active && (menu && menu.isOpen || palmM && palmM.isOpen)) hint = '';      // das Schild würde das Menü verdecken
     $('hint').textContent = hint;
     vr.setPointer(lastHit, hint, !!hover, above, beside);
     $('cross').classList.toggle('on', !!hover);
@@ -5127,6 +5358,7 @@ TK.disposeRoom = function (root) {
   // ---------- Klick-Aktionen ----------
   function useAction() {
     if (!vr.active) player.doSwing();
+    if (S.cast) return castNow();
     if (!hover) return;
     if (hover.slot) return useSlot(hover.slot);
     if (hover.ui) return hover.ui.use();
@@ -5147,17 +5379,14 @@ TK.disposeRoom = function (root) {
     if (s.id === 'base') { openBase(); toast('Das Menü schwebt über deiner Basis auf dem Tisch.'); }
     if (s.id === 'speed') toggleSpeed();
     if (s.id === 'help') { snd('page'); S.page = S.page == null ? 0 : S.page + 1 < TK.GUIDE.length ? S.page + 1 : null; updateHud(); }
-    if (s.id === 'restart' && sure('restart', 'Nochmal drücken, um wirklich neu zu beginnen.')) { newGame(); toast('Neues Spiel gestartet.'); }
+    if (s.id === 'restart') restart();
   }
-  // Rückfrage, falls gerade ein Spiel läuft
-  let ask = null, askT = 0;
-  function sure(what, msg) {
-    if (S.over || (!S.wave && !combat.all.length)) return true;
-    if (ask === what && performance.now() - askT < 5000) { ask = null; return true; }
-    ask = what; askT = performance.now(); toast(msg);
-    return false;
+  function restart() {
+    const go = () => { newGame(); toast('Neues Spiel gestartet.'); };
+    if (S.over || (!S.wave && !combat.all.length)) return go();
+    askFirst('Neu beginnen?', ['Alle Türme, dein Gold und der Fortschritt auf dieser Stufe sind dann weg.'], 'Ja, neu beginnen', go);
   }
-  function applySetting(k) { if (k === 'shadow') world.spot.castShadow = !!SET.factor('shadow'); }
+  function applySetting(k) { if (k === 'shadow' && world) world.spot.castShadow = !!SET.factor('shadow'); }
 
   // ---------- Maus & Pointer-Lock (mit Ersatz, falls gesperrt) ----------
   let locked = false, everLocked = false, dragMode = false, drag = null;
@@ -5191,7 +5420,7 @@ TK.disposeRoom = function (root) {
   });
   canvas.addEventListener('mousedown', e => {
     if (S.mode !== 'play') return;
-    if (e.button === 2) { mouseDrop(null); return; }
+    if (e.button === 2) { uncast(); mouseDrop(null); return; }
     if (S.pilot) pilot.trigger(true);
     if (locked) { if (!S.pilot) useAction(); }
     else if (dragMode) drag = { x: e.clientX, y: e.clientY, moved: 0 };
@@ -5204,6 +5433,7 @@ TK.disposeRoom = function (root) {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && dragMode) (S.mode === 'play' ? pause() : S.mode === 'paused' && resume());
+    if (S.mode === 'play' && S.level && !S.pilot && /^Digit[1-4]$/.test(e.code)) pickSkill(Object.keys(TK.SKILLS)[e.code[5] - 1]);
     if (e.code === 'KeyP' && S.mode === 'play') freeze();
     if (e.code === 'KeyE' && S.mode === 'play' && !e.repeat) { if (S.pilot) eject(); else useAction(); }
     if (e.code === 'Space') e.preventDefault();
@@ -5213,16 +5443,24 @@ TK.disposeRoom = function (root) {
   function showPanel(name) {
     if (document.pointerLockElement) document.exitPointerLock();
     S.mode = 'paused';
-    $('overlay').hidden = false;
+    $('overlay').hidden = false; $('overlay').classList.toggle('title', name === 'title'); for (const id of ['cross', 'hint', 'held']) $(id).style.visibility = name === 'title' ? 'hidden' : '';
     for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== name;
   }
   function pause() { if (S.mode === 'play') showPanel('pause'); }
-  function resume() { S.mode = 'play'; $('overlay').hidden = true; }
+  function showTitle() { showPanel('title'); S.mode = 'title'; shiftView(); }
+  function resume() { S.mode = 'play'; $('overlay').hidden = true; for (const id of ['cross', 'hint', 'held']) $(id).style.visibility = ''; shiftView(); }
+  // Am Startbildschirm rückt das Bild nach rechts (schmal: nach oben), damit das Menü das Modell nicht verdeckt
+  function shiftView() {
+    if (vr.active) return; const w = innerWidth, h = innerHeight;
+    if (S.mode === 'title') { const wide = w > h * 1.25; camera.setViewOffset(w, h, wide ? -Math.min(w * 0.23, 360) : 0, wide ? 0 : h * 0.3, w, h); } else if (camera.view) camera.clearViewOffset();
+  }
   function play() {
+    if (!S.level) act.enter(TK.pick.world, TK.pick.diff);
     resume();
     if (!dragMode && !vr.active) requestLock();
   }
   for (const b of document.querySelectorAll('[data-play]')) b.addEventListener('click', play);
+  for (const b of document.querySelectorAll('[data-home]')) b.addEventListener('click', () => { if (!S.active) saveRun(); fade(() => loadRoom(null)); S.mode = 'title'; });
   for (const b of document.querySelectorAll('[data-vr]')) b.addEventListener('click', () => vr.enter());
 
   // ---------- HUD ----------
@@ -5235,8 +5473,7 @@ TK.disposeRoom = function (root) {
     $('towers').textContent = S.placed + ' / ' + S.slots;
     $('speed').textContent = 'x' + S.speed;
     $('hpbar').style.width = (S.hp / CFG.game.castleHP * 100) + '%';
-    vr.setStats(S, CFG.game.castleHP);
-    house.refresh(); if (menu) menu.refresh();
+    house.refresh(); if (menu) { menu.refresh(); palmM.refresh(); }
   }
   let toastT;
   function toast(msg) {
@@ -5256,7 +5493,7 @@ TK.disposeRoom = function (root) {
     const w = innerWidth, h = innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h; camera.updateProjectionMatrix();
-    player.resize(w / h);
+    player.resize(w / h); shiftView();
   }
   addEventListener('resize', resize); resize();
 
@@ -5275,7 +5512,7 @@ TK.disposeRoom = function (root) {
       updateWaves(run); updateBase(S.mode === 'play' && !S.frozen ? dt : 0);
       if (pilot) pilot.update(S.mode === 'play' ? dt : 0, time, run > 0);
       combat.update(run, time, camera);
-      if (menu) menu.update(dt, camera);
+      if (menu) { menu.update(dt, camera); palmM.update(dt, camera); } updateCast(time);
       if (S.mode === 'play') { if (S.pilot) { $('hint').textContent = ''; $('cross').classList.add('on'); } else updateHover(); }
     } else combat.update(0, time, camera);
     if (wild && S.mode !== 'paused') wild.update(dt, time);
@@ -5284,9 +5521,14 @@ TK.disposeRoom = function (root) {
       const f = t.fly; f.k = Math.min(1, f.k + dt * (f.speed || 1.6));
       const e = f.k * f.k * (3 - 2 * f.k);
       t.mesh.position.lerpVectors(f.from, f.to, e); t.mesh.position.y += Math.sin((f.land ? f.k : e) * Math.PI) * (f.high || 0.35);
-      if (f.land) { t.mesh.position.lerpVectors(f.from, f.to, f.k); t.mesh.position.y += Math.sin(f.k * Math.PI) * f.high; t.mesh.rotation.y = f.spin + f.k * Math.PI * 2; }
-      if (f.k >= 1) { t.fly = null; if (f.land) f.land(); }
+      if (f.land) {                              // steigt schnell, hängt kurz oben, kracht dann herunter
+        const b = t.mesh.userData.base || TK.SCALE, y = Math.sin(Math.pow(f.k, 1.5) * Math.PI) * f.high;
+        t.mesh.position.lerpVectors(f.from, f.to, 1 - Math.pow(1 - f.k, 1.6)); t.mesh.position.y += y; t.mesh.rotation.y = f.spin + f.k * Math.PI * 4; t.mesh.scale.set(b * 0.88, b * 1.22, b * 0.88);
+        combat.fx('trail', t.mesh.position, 0.05, f.tint);
+      }
+      if (f.k >= 1) { t.fly = null; if (f.land) { t.mesh.rotation.y = f.spin; f.land(); } }
     }
+    updateSlam(dt); if (stars) stars.update(combat.all, camera);
     house.update(dt); updateFade(dt);
     for (const s of shelf.slots) if (s.drawerObj && s !== house.drawer) {
       const o = s.drawerObj.userData.open || 0;
@@ -5296,14 +5538,16 @@ TK.disposeRoom = function (root) {
     if (TK.sound) TK.sound.frame(camera, dt, S.mode === 'paused' || (vr.active && !vr.visible));
     renderer.clear();
     renderer.render(scene, camera);
-    if (S.mode === 'play' && !vr.active && !S.pilot) { renderer.clearDepth(); renderer.render(player.armScene, player.armCam); }
+    if (S.mode === 'play' && S.level && !vr.active && !S.pilot) { renderer.clearDepth(); renderer.render(player.armScene, player.armCam); }
   }
   // Zum Testen: index.html?level=gegenwart&stufe=0 startet direkt im Raum
   const q = new URLSearchParams(location.search), direct = TK.LEVELS.find(l => l.id === q.get('level'));
+  TK.startHtml($('start'), act);
   loadRoom(direct || null, Math.min(+q.get('stufe') || 0, direct ? SET.done(direct.id) : 0));
+  if (direct) showPanel('pause');
   renderer.setAnimationLoop(loop);
   $('loading').remove();
-  TK.debug = { get combat() { return combat; }, get shelf() { return shelf; }, get house() { return house; }, get world() { return world; }, get wild() { return wild; }, get fading() { return !!fading; }, vr, renderer, rig, scene, camera, player, S, bench, carries, get menu() { return menu; }, get pilot() { return pilot; }, openTower, openBase, board, eject, strike, upgrade, startWave, updateWaves, updateBase, updateHover, useAction, useSlot, buySlot, act, loadRoom, newGame, getHover: () => hover };
+  TK.debug = { get combat() { return combat; }, get shelf() { return shelf; }, get house() { return house; }, get world() { return world; }, get wild() { return wild; }, get fading() { return !!fading; }, vr, renderer, rig, scene, camera, player, S, bench, carries, get menu() { return menu; }, get pilot() { return pilot; }, openTower, openBase, board, eject, pickSkill, castNow, get hand() { return palmM; }, upgrade, startWave, updateWaves, updateBase, updateHover, useAction, useSlot, buySlot, act, loadRoom, newGame, restart, askSell, launch, mouseDrop, mouseTake, get stars() { return stars; }, getHover: () => hover };
 })();
 
 </script>
