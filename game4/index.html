@@ -45,7 +45,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1a110b;color:var(--pa
 @keyframes ban{0%{opacity:0;transform:scale(.8)}15%{opacity:1;transform:scale(1)}75%{opacity:1}100%{opacity:0}}
 #flash{inset:0;background:radial-gradient(transparent 50%,#c2412f99);opacity:0}
 #flash.on{animation:fl .5s}@keyframes fl{0%{opacity:1}100%{opacity:0}}
-#overlay{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(#0000,#000a);padding:16px}
+#overlay{position:fixed;inset:0;display:grid;place-items:end center;background:linear-gradient(#0000 50%,#000a);padding:16px}
 #overlay[hidden],.panel[hidden]{display:none}
 .panel{background:var(--parch);color:var(--ink);border:4px solid var(--wood);box-shadow:inset 0 0 0 4px #d6c49a,0 10px 0 #0009;
   padding:26px 30px;max-width:560px;width:100%;max-height:92vh;overflow:auto}
@@ -71,6 +71,7 @@ button:hover{background:#6c4629}button:focus-visible{outline:3px solid var(--gol
   <span>Gold</span><b id="gold">0</b>
   <span>Burg</span><b id="hp">20</b>
   <span>Welle</span><b id="wave">0</b>
+  <span>Türme</span><b id="towers">0</b>
   <span>Tempo</span><b id="speed">x1</b>
   <div id="hpwrap"><div id="hpbar"></div></div>
 </div>
@@ -84,35 +85,14 @@ button:hover{background:#6c4629}button:focus-visible{outline:3px solid var(--gol
 <div id="overlay">
   <div class="panel" data-panel="title">
     <h1>TableKnights</h1>
-    <p>Kleine Ritter marschieren über den Spieltisch zu deiner Burg. Hol dir am Regal Türme, stell sie neben den Weg und halte sie auf.</p>
-    <div class="keys">
-      <kbd>W A S D</kbd><span>laufen (Shift = rennen, C = ducken)</span>
-      <kbd>Maus</kbd><span>umschauen</span>
-      <kbd>Linksklick / E</kbd><span>Regalfach wählen, Turm bauen, abreißen</span>
-      <kbd>Rechtsklick</kbd><span>Gegenstand weglegen</span>
-      <kbd>Esc</kbd><span>Pause</span>
-    </div>
-    <p>Das Regal hinter dem Tisch ist Shop und Menü: Türme, das Horn für die nächste Welle, Hammer zum Abreißen, Tempo und mehr.</p>
-    <div class="btns"><button data-play>Spielen</button><button data-vr hidden>In VR spielen</button></div>
+    <p>Kleine Ritter marschieren über den Spieltisch zu deiner Burg. Kauf am Regal Türme und halte sie auf. Karten, Einstellungen und die Steuerung findest du in der Hütte.</p>
+    <div class="btns"><button data-play>Hütte betreten</button><button data-vr hidden>In VR spielen</button></div>
     <p id="vrnote" hidden></p>
     <div id="dragnote" hidden>Die Maus kann hier nicht eingefangen werden: Schau dich mit gedrückter linker Maustaste um, ein kurzer Klick benutzt. Pfeiltasten drehen ebenfalls.</div>
   </div>
   <div class="panel" data-panel="pause" hidden>
     <h2>Pause</h2>
-    <p>Klick auf „Weiterspielen“, um zurück in die Hütte zu gehen.</p>
     <div class="btns"><button data-play>Weiterspielen</button><button data-vr hidden>In VR spielen</button></div>
-  </div>
-  <div class="panel" data-panel="help" hidden>
-    <h2>Anleitung</h2>
-    <p>Die Ritter laufen vom Holztor links über den Erdweg zur Burg rechts. Jeder Ritter, der ankommt, kostet die Burg Leben. Fällt sie auf 0, ist das Spiel vorbei.</p>
-    <p>Geh zum Regal, schau ein Fach an und klicke: Der Turm liegt jetzt in deiner Hand. Schau auf ein freies grünes Feld neben dem Weg und klicke zum Bauen. Grüne Markierung heißt: hier geht's.</p>
-    <p>Bogenturm: schnell, einzelne Ziele. Kanonenturm: Flächenschaden. Frostturm: bremst. Mit dem Hammer reißt du Türme ab und bekommst 70 % zurück. Das Horn startet die nächste Welle, nach jeder Welle gibt es Bonusgold.</p>
-    <button data-play>Weiterspielen</button>
-  </div>
-  <div class="panel" data-panel="over" hidden>
-    <h2>Die Burg ist gefallen</h2>
-    <p id="overtext"></p>
-    <button data-play>Neues Spiel</button>
   </div>
 </div>
 
@@ -138,7 +118,7 @@ TK.CFG = {
   room:   { w: 14, d: 11, h: 4.6 },               // Raumgröße (x, z, y)
   table:  { x: 0, z: 0.4, top: 0.92,               // Tischmitte und Höhe der Spielfläche
             cols: 32, rows: 19, cell: 0.1375,      // Raster: 32 x 19 Felder à 13,75 cm
-            rail: 0.24 },                          // Breite der Holzbande
+            rail: 0.24, tray: { x: 1.15, w: 1.3, d: 0.46 } },                          // Breite der Holzbande
   shelf:  { x: 0, w: 2.5, h: 2.7, d: 0.5 },        // Regal an der Rückwand
   player: { eye: 1.65, crouchEye: 1.2, radius: 0.32,
             speed: 3.0, sprint: 5.0, reach: 7.5, sens: 0.0022 },
@@ -148,12 +128,25 @@ TK.CFG = {
 // Türme, Ritter und Burg sind für 20-cm-Felder gebaut und werden auf das Raster verkleinert
 TK.SCALE = TK.CFG.table.cell / 0.2;
 
-// Fester Weg der Ritter über den Tisch (Rasterkoordinaten [Spalte, Zeile]).
-// Die Punkte werden mit geraden Linien verbunden.
-TK.PATH = [[0, 2], [8, 2], [8, 9], [3, 9], [3, 16], [13, 16], [13, 3], [19, 3], [19, 15], [24, 15], [24, 9], [27, 9]];
+// Karten: fester Weg der Ritter über den Tisch (Rasterkoordinaten [Spalte, Zeile], mit
+// geraden Linien verbunden) und Burg-Grundfläche. Der Weg endet links vor der Burgmitte.
+// goldMul = Belohnung pro Ritter, startGold = Gold am Anfang.
+TK.MAPS = [
+  { id: 'wald', name: 'Waldweg', level: 'Mittel', goldMul: 1, startGold: 160,
+    path: [[0, 2], [8, 2], [8, 9], [3, 9], [3, 16], [13, 16], [13, 3], [19, 3], [19, 15], [24, 15], [24, 9], [27, 9]],
+    castle: { c0: 28, r0: 6, c1: 31, r1: 12 } },
+  { id: 'schlange', name: 'Schlangenpass', level: 'Leicht', goldMul: 1.15, startGold: 220,
+    path: [[0, 9], [3, 9], [3, 2], [7, 2], [7, 16], [11, 16], [11, 2], [15, 2], [15, 16], [19, 16], [19, 2], [23, 2], [23, 9], [27, 9]],
+    castle: { c0: 28, r0: 6, c1: 31, r1: 12 } },
+  { id: 'strasse', name: 'Königsstraße', level: 'Schwer', goldMul: 1.3, startGold: 220,
+    path: [[0, 4], [12, 4], [12, 13], [22, 13], [22, 9], [27, 9]],
+    castle: { c0: 28, r0: 6, c1: 31, r1: 12 } },
+];
 
-// Burg-Grundfläche (Rasterfelder), am Ende des Weges
-TK.CASTLE = { c0: 28, r0: 6, c1: 31, r1: 12 };
+// Turmplätze: so viele Türme dürfen auf dem Tisch stehen, weitere kosten Gold
+TK.SLOTS = { start: 4, max: 24, cost: n => 40 + (n - 4) * 20 };   // n = aktuelle Plätze
+// Ablage am Tischrand für gekaufte, noch nicht aufgestellte Türme
+TK.BENCH = { n: 9, x: -1.35, step: 0.2 };
 
 // ---------------------------------------------------------------------
 //  Türme. Reichweite in Metern, rate = Schüsse pro Sekunde.
@@ -183,7 +176,7 @@ TK.ENEMIES = {
 TK.makeWave = function (n) {
   const list = [];
   const count = 5 + n * 2;
-  const hpMul = Math.pow(1.22, n - 1);
+  const hpMul = Math.pow(1.17, n - 1);
   for (let i = 0; i < count; i++) {
     let type = 'knight';
     if (n >= 2 && i % 4 === 3) type = 'scout';
@@ -324,26 +317,38 @@ TK.makeWave = function (n) {
     }
   });
 
-  // Text-Schild (für Regalfächer) – liefert eine Textur
-  T.label = function (lines, opt = {}) {
+  // Schild mit Text: sign(Breite, Höhe in m, Pixel-Breite, draw(g, w, h)) -> { mesh, redraw }
+  T.PIXEL = '"Pixelify Sans", monospace'; T.TEXT = 'system-ui, Roboto, sans-serif';
+  T.sign = function (w, h, px, draw, opt = {}) {
     const cv = document.createElement('canvas');
-    cv.width = 256; cv.height = 96;
-    const g = cv.getContext('2d');
-    const draw = () => {
-    g.fillStyle = opt.bg || '#e9d8b0'; g.fillRect(0, 0, 256, 96);
-    g.strokeStyle = '#5b3a1e'; g.lineWidth = 6; g.strokeRect(3, 3, 250, 90);
-    g.fillStyle = opt.fg || '#2b1a0c'; g.textAlign = 'center';
-    g.font = 'bold 30px "Pixelify Sans", monospace';
-    g.fillText(lines[0], 128, lines[1] ? 42 : 60);
-    if (lines[1]) { g.font = '26px "Pixelify Sans", monospace'; g.fillText(lines[1], 128, 78); }
-    };
-    draw();
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
-    // sobald die Pixel-Schrift geladen ist, neu beschriften
-    if (document.fonts) document.fonts.load('30px "Pixelify Sans"').then(() => { draw(); t.needsUpdate = true; }).catch(() => {});
-    return t;
+    cv.width = px; cv.height = Math.round(px * h / w);
+    const g = cv.getContext('2d'), t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, transparent: !!opt.transparent }));
+    const redraw = () => { g.clearRect(0, 0, cv.width, cv.height); draw(g, cv.width, cv.height); t.needsUpdate = true; };
+    let last = opt.key && opt.key();
+    // refresh zeichnet nur neu, wenn sich der Inhalt geändert hat (spart Zeit auf der Brille)
+    const refresh = () => { const k = opt.key && opt.key(); if (k !== last) { last = k; redraw(); } };
+    redraw();
+    if (document.fonts) document.fonts.load('30px "Pixelify Sans"').then(redraw).catch(() => {});
+    return { mesh, redraw, refresh };
+  };
+  T.board = function (g, w, h, bg = '#e9d8b0', edge = '#5b3a1e', lw = 6) {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.strokeStyle = edge; g.lineWidth = lw; g.strokeRect(lw / 2, lw / 2, w - lw, h - lw);
+  };
+  // kleines Etikett mit ein oder zwei Zeilen, lines darf eine Funktion sein
+  T.tag = function (w, h, lines, opt = {}) {
+    return T.sign(w, h, 384, (g, W, H) => {
+      const ls = typeof lines === 'function' ? lines() : lines;
+      T.board(g, W, H, opt.bg);
+      g.fillStyle = opt.fg || '#2b1a0c'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      ls.forEach((l, i) => {
+        let size = H * (ls.length > 1 ? 0.36 : 0.46);
+        do { g.font = `700 ${size}px ${T.TEXT}`; size -= 2; } while (g.measureText(l).width > W - 30 && size > 12);
+        g.fillText(l, W / 2, H * (ls.length > 1 ? 0.3 + i * 0.4 : 0.52));
+      });
+    }, { key: () => (typeof lines === 'function' ? lines() : lines).join('|') });
   };
 
   // Material-Cache: gleiche Farbe/Textur => gleiches Material
@@ -439,6 +444,38 @@ TK.makeWave = function (n) {
       }
       for (const p of parts) { p.im.count = n; p.im.instanceMatrix.needsUpdate = true; }
     };
+  };
+})();
+
+</script>
+<script>
+// =====================================================================
+//  Einstellungen und Bestwerte, im Browser gespeichert.
+//  Verstellt werden sie über die Gegenstände in der Schublade.
+// =====================================================================
+(function () {
+  const KEY = 'tableknights';
+  let data = {};
+  try { data = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* ohne Speicher weiter */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* egal */ } };
+  data.best = data.best || {}; data.set = data.set || {};
+
+  const DEF = {
+    turnMode: { name: 'Drehen', model: 'top', values: [['sanft', 1], ['in Stufen', 0]], std: 0 },
+    turn:     { name: 'Drehtempo', model: 'hourglass', values: [['langsam', 0.6], ['mittel', 1], ['schnell', 1.5]], std: 1 },
+    move:     { name: 'Lauftempo', model: 'boot', values: [['langsam', 0.6], ['mittel', 1], ['schnell', 1.4]], std: 1 },
+    buzz:     { name: 'Vibration', model: 'bell', values: [['an', 1], ['aus', 0]], std: 0 },
+    shadow:   { name: 'Schatten', model: 'lantern', values: [['an', 1], ['aus', 0]], std: 0 },
+    palm:     { name: 'Geldtafel', model: 'glove', values: [['linke Hand', 0], ['rechte Hand', 1]], std: 0 },
+  };
+  const idx = k => { const i = data.set[k]; return DEF[k].values[i] ? i : DEF[k].std; };
+  TK.settings = {
+    DEF,
+    label: k => DEF[k].values[idx(k)][0],
+    factor: k => DEF[k].values[idx(k)][1],
+    next(k) { data.set[k] = (idx(k) + 1) % DEF[k].values.length; save(); },
+    best: id => data.best[id] || 0,
+    setBest(id, n) { if (n > (data.best[id] || 0)) { data.best[id] = n; save(); } },
   };
 })();
 
@@ -623,6 +660,46 @@ TK.makeWave = function (n) {
     TK.box(g, 0.09, 0.04, 0.04, 0, 0.18, 0, C(0x6d7178));
     return g;
   };
+  TK.models.deed = function () {                    // Besitzurkunde = Turmplatz
+    const g = new THREE.Group();
+    TK.box(g, 0.15, 0.012, 0.11, 0, 0, 0, C(0xefe1bf));
+    TK.box(g, 0.02, 0.022, 0.12, -0.08, 0, 0, C(0xd6c49a)); TK.box(g, 0.02, 0.022, 0.12, 0.08, 0, 0, C(0xd6c49a));
+    TK.box(g, 0.03, 0.02, 0.03, 0.03, 0.005, 0.02, C(0xb23a2e));
+    TK.box(g, 0.05, 0.05, 0.05, 0, 0.012, -0.01, TM('stone'), 24); TK.box(g, 0.06, 0.012, 0.06, 0, 0.06, -0.01, TM('stone'), 24);
+    return g;
+  };
+  // Gegenstände in der Einstellungsschublade
+  TK.models.top = function () {
+    const g = new THREE.Group();
+    TK.box(g, 0.02, 0.02, 0.02, 0, 0, 0, C(0x6d7178)); TK.box(g, 0.06, 0.02, 0.06, 0, 0.02, 0, C(0xb23a2e));
+    TK.box(g, 0.1, 0.025, 0.1, 0, 0.04, 0, C(0xd9b23a)); TK.box(g, 0.015, 0.05, 0.015, 0, 0.065, 0, TM('tableWood'), 12);
+    return g;
+  };
+  TK.models.boot = function () {
+    const g = new THREE.Group();
+    TK.box(g, 0.05, 0.015, 0.12, 0, 0, 0, C(0x2c1810)); TK.box(g, 0.048, 0.035, 0.115, 0, 0.015, 0, TM('leather'), 0);
+    TK.box(g, 0.048, 0.06, 0.055, 0, 0.05, -0.03, C(0x6b4a2b));
+    return g;
+  };
+  TK.models.bell = function () {
+    const g = new THREE.Group(), m = C(0xd9b23a);
+    TK.box(g, 0.1, 0.02, 0.1, 0, 0, 0, m); TK.box(g, 0.075, 0.045, 0.075, 0, 0.02, 0, m);
+    TK.box(g, 0.05, 0.02, 0.05, 0, 0.065, 0, m); TK.box(g, 0.02, 0.025, 0.02, 0, 0.085, 0, C(0x6d7178));
+    return g;
+  };
+  TK.models.lantern = function () {
+    const g = new THREE.Group(), m = C(0x2b2b30);
+    TK.box(g, 0.08, 0.015, 0.08, 0, 0, 0, m); TK.box(g, 0.055, 0.065, 0.055, 0, 0.015, 0, TK.tex.mat('lamp', { color: 0xffe08a, emissive: 0xa8741a }));
+    TK.box(g, 0.08, 0.015, 0.08, 0, 0.08, 0, m); TK.box(g, 0.02, 0.025, 0.02, 0, 0.095, 0, m);
+    return g;
+  };
+  TK.models.glove = function () {
+    const g = new THREE.Group(), m = TM('leather');
+    TK.box(g, 0.07, 0.03, 0.06, 0, 0, 0.03, m);
+    for (let i = 0; i < 4; i++) TK.box(g, 0.014, 0.026, 0.05, -0.027 + i * 0.018, 0, -0.025, m);
+    TK.box(g, 0.03, 0.026, 0.018, 0.045, 0, 0.03, m);
+    return g;
+  };
   TK.models.horn = function () {
     const g = new THREE.Group(), gold = C(0xd9b23a);
     TK.box(g, 0.04, 0.04, 0.12, 0, 0, 0, C(0xe8dcc0));
@@ -733,7 +810,10 @@ TK.makeWave = function (n) {
       for (let i = 0; i < 5; i++)
         TK.box(tg, 0.015, 0.08, 0.015, sx * (ow / 2 + 0.01) , top - 0.13, sz * (od / 2 - 0.03 - i * 0.035), C(0x2c1810), 0, false);
     }
-    colliders.push({ x0: tx - ow / 2 - 0.05, z0: tz - od / 2 - 0.05, x1: tx + ow / 2 + 0.05, z1: tz + od / 2 + 0.05 });
+    // der Tisch ist betretbar: wer dagegen läuft, steigt hinauf (siehe TK.Player.step)
+    const tr = table.tray;
+    const tableRects = [{ x0: tx - ow / 2, z0: tz - od / 2, x1: tx + ow / 2, z1: tz + od / 2 },
+      { x0: tx + tr.x - tr.w / 2, z0: tz, x1: tx + tr.x + tr.w / 2, z1: tz + od / 2 - table.rail + tr.d }];
 
     // Filz als Raster-Fläche (eine Texturkachel = ein Feld)
     const feltTex = TK.tex.felt.clone(); feltTex.needsUpdate = true;
@@ -780,7 +860,7 @@ TK.makeWave = function (n) {
     spot.shadow.bias = -0.0004;
     scene.add(spot, spot.target);
 
-    return { colliders, felt, spot, fieldW: fw, fieldD: fd, tableOuter: { w: ow, d: od } };
+    return { colliders, tableRects, felt, spot, fieldW: fw, fieldD: fd, tableOuter: { w: ow, d: od } };
   };
 })();
 
@@ -804,6 +884,9 @@ TK.makeWave = function (n) {
     return (c < 0 || r < 0 || c >= B.cols || r >= B.rows) ? null : { c, r };
   };
 
+  let K;                                  // Burg der aktuellen Karte
+  function layout(map) {
+  K = map.castle; B.map = map;
   // Belegung: 0 frei, 1 Weg, 2 Burg/Tor, 3 Turm
   B.grid = [];
   for (let c = 0; c < B.cols; c++) B.grid.push(new Array(B.rows).fill(0));
@@ -812,10 +895,10 @@ TK.makeWave = function (n) {
   // Wegpunkte in Weltkoordinaten + alle Wegfelder
   B.pathPts = [];
   B.pathCells = [];
-  TK.PATH.forEach(([c, r], i) => {
+  map.path.forEach(([c, r], i) => {
     B.pathPts.push(B.toWorld(c, r));
     if (i === 0) return;
-    const [pc, pr] = TK.PATH[i - 1];
+    const [pc, pr] = map.path[i - 1];
     const dc = Math.sign(c - pc), dr = Math.sign(r - pr);
     for (let cc = pc, rr = pr; ; cc += dc, rr += dr) {
       if (!B.grid[cc][rr]) { B.grid[cc][rr] = 1; B.pathCells.push([cc, rr]); }
@@ -833,6 +916,10 @@ TK.makeWave = function (n) {
     const l = B.pathPts[i].distanceTo(B.pathPts[i - 1]);
     B.segLen.push(l); B.pathLen += l;
   }
+  for (let c = K.c0; c <= K.c1; c++) for (let r = K.r0; r <= K.r1; r++) B.grid[c][r] = 2;
+  B.grid[0][map.path[0][1]] = 2;          // Feld am Tor nicht bebaubar
+  }
+
   // Punkt + Richtung bei Strecke d
   B.pointAt = function (d, out, dir) {
     let i = 0;
@@ -844,16 +931,15 @@ TK.makeWave = function (n) {
     return out;
   };
 
-  const K = TK.CASTLE;
-  for (let c = K.c0; c <= K.c1; c++) for (let r = K.r0; r <= K.r1; r++) B.grid[c][r] = 2;
-  B.grid[0][TK.PATH[0][1]] = 2;          // Feld am Tor nicht bebaubar
-
   B.canBuild = (c, r) => B.grid[c] && B.grid[c][r] === 0;
 
   // ---------- 3D-Teile auf dem Tisch ----------
-  B.build = function (scene) {
+  let g = null;
+  B.setMap = function (map) {
+    layout(map);
     const pathMat = TK.tex.texMat('path');
-    const g = new THREE.Group(); scene.add(g);
+    if (g) { g.traverse(o => { if (o.isMesh && o !== B.castle.userData.flag) o.geometry.dispose(); }); g.removeFromParent(); }
+    g = new THREE.Group(); B.scene.add(g);
     for (const [c, r] of B.pathCells) {
       const p = B.toWorld(c, r);
       const m = TK.box(g, table.cell, 0.008, table.cell, p.x, B.top, p.z, pathMat, 5);
@@ -869,9 +955,14 @@ TK.makeWave = function (n) {
     B.castle = castle;
     // Tor am Start
     const gate = TK.models.gate(); gate.scale.setScalar(TK.SCALE);
-    const s = B.toWorld(0, TK.PATH[0][1]);
+    const s = B.toWorld(0, map.path[0][1]);
     gate.position.set(s.x - table.cell * 0.3, B.top, s.z);
     g.add(gate);
+    TK.bake(g, [castle.userData.flag]);
+  };
+
+  B.build = function (scene) {
+    B.scene = scene;
 
     // Markierung für das Feld unter dem Fadenkreuz
     B.marker = new THREE.Mesh(new THREE.BoxGeometry(table.cell * 0.98, 0.012, table.cell * 0.98),
@@ -918,16 +1009,16 @@ TK.makeWave = function (n) {
     { id: 'lock3', kind: 'locked', label: ['Mauer', 'bald'], model: () => TK.models.crate() },
     { id: 'wave',  kind: 'action', label: ['Welle', 'starten'], model: () => TK.models.horn(), scale: 1.3,
       desc: 'Blase ins Horn: die nächste Welle Ritter marschiert los.' },
-    { id: 'sell',  kind: 'tool',   label: ['Abreißen', '70 % zurück'], model: () => TK.models.hammer(), scale: 0.9, rot: 1.2,
-      desc: 'Hammer in die Hand nehmen und auf einen Turm klicken.' },
+    { id: 'slot', kind: 'action', label: () => ['Turmplatz +1', TK.slotPrice()], model: () => TK.models.deed(), scale: 1.2,
+      desc: 'Erlaubt einen Turm mehr auf dem Tisch.' },
     { id: 'speed', kind: 'action', label: ['Tempo', 'x1 / x2'], model: () => TK.models.hourglass(), scale: 1.1,
       desc: 'Spielgeschwindigkeit umschalten.' },
     { id: 'help',  kind: 'action', label: ['Anleitung'], model: () => TK.models.book(0x6b2a20), scale: 1.3,
-      desc: 'Steuerung und Regeln anzeigen.' },
+      desc: 'Blättert die Anleitung auf dem großen Schild über dem Tisch um.' },
     { id: 'lock4', kind: 'locked', label: ['Upgrades', 'bald'], model: () => TK.models.book(0x2e4f6b), scale: 1.3 },
     { id: 'restart', kind: 'action', label: ['Neues', 'Spiel'], model: () => TK.models.book(0x3a3a40), scale: 1.3,
       desc: 'Alles zurücksetzen und von vorn beginnen.' },
-    { id: 'drawer1', kind: 'locked', drawer: true, label: ['Einstellungen', 'bald'] },
+    { id: 'drawer1', kind: 'settings', drawer: true, label: ['Einstellungen'], desc: 'Schublade auf oder zu.' },
     { id: 'drawer2', kind: 'locked', drawer: true, label: ['Statistik', 'bald'] },
   ];
 
@@ -980,7 +1071,7 @@ TK.makeWave = function (n) {
         const t = TK.TOWERS[def.id];
         return [t.name, t.cost + ' Gold'];
       }
-      return def.label;
+      return typeof def.label === 'function' ? def.label() : def.label;
     }
 
     SLOTS.forEach((def, i) => {
@@ -1000,11 +1091,10 @@ TK.makeWave = function (n) {
         item.position.set(cx, yBottom + (def.rot ? 0.06 : 0), Dp * 0.5);
         item.rotation.y = def.kind === 'tower' ? 0.5 : 0.25;
         g.add(item); slot.item = item;
-        // Preisschild an der Bodenkante
-        const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.11),
-          new THREE.MeshLambertMaterial({ map: TK.tex.label(labelFor(def), def.kind === 'locked' ? { bg: '#b9ab8f', fg: '#5a4c38' } : {}) }));
-        lab.position.set(cx, yBottom - th / 2, Dp + 0.003);
-        g.add(lab);
+        // Namensschild an der Bodenkante, immer vor dem Leuchtrahmen
+        slot.tag = TK.tex.tag(0.5, 0.15, () => labelFor(def), def.kind === 'locked' ? { bg: '#b9ab8f', fg: '#5a4c38' } : {});
+        slot.tag.mesh.position.set(cx, yBottom - 0.03, Dp + 0.05);
+        g.add(slot.tag.mesh);
       } else {
         // Schublade
         const di = def.id === 'drawer1' ? 0 : 1;
@@ -1016,10 +1106,13 @@ TK.makeWave = function (n) {
           TK.box(dr, 0.06, 0.06, 0.015, sx * w * 0.27, 0.01, 0.022, C(0x9a9aa0));
           TK.box(dr, 0.07, 0.012, 0.012, sx * w * 0.27, -0.045, 0.03, C(0xb8b8be));
         }
-        const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.15),
-          new THREE.MeshLambertMaterial({ map: TK.tex.label(def.label, { bg: '#b9ab8f', fg: '#5a4c38' }) }));
-        lab.position.set(0, 0, 0.017); dr.add(lab);
+        // Kasten hinter der Front, damit man in die offene Schublade schauen kann
+        for (const sx of [-1, 1]) TK.box(dr, 0.02, h - 0.06, 0.42, sx * (w / 2 - 0.02), -h / 2, -0.22, wood, 2);
+        TK.box(dr, w - 0.04, h - 0.06, 0.02, 0, -h / 2, -0.42, wood, 2);
+        TK.box(dr, w - 0.05, 0.02, 0.42, 0, h / 2 - 0.13, -0.22, TM('crate'), 3);
         TK.bake(dr); slot.drawerObj = dr;
+        const lab = TK.tex.tag(0.5, 0.15, def.label, def.kind === 'locked' ? { bg: '#b9ab8f', fg: '#5a4c38' } : {});
+        lab.mesh.position.set(0, 0, 0.05); dr.add(lab.mesh);
       }
       // unsichtbare Trefferfläche für den Blick-Strahl
       const hit = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.04), hitMat);
@@ -1029,14 +1122,211 @@ TK.makeWave = function (n) {
       frame.position.set(cx, cy, Dp + 0.012); g.add(frame);
       TK.bake(frame);
       slot.hit = hit; slot.frame = frame;
+      if (slot.drawerObj) { hit.position.set(0, 0, 0.03); frame.position.set(0, 0, 0.022); slot.drawerObj.add(hit, frame); }
       slot.title = labelFor(def).join(' – ');
       slots.push(slot);
     });
 
-    TK.bake(g, slots.flatMap(s => [s.hit, s.frame, s.item, s.drawerObj].filter(Boolean)));
+    TK.bake(g, slots.flatMap(s => [s.hit, s.frame, s.item, s.drawerObj, s.tag && s.tag.mesh].filter(Boolean)));
     const collider = { x0: shelf.x - W / 2 - 0.05, z0: zBack, x1: shelf.x + W / 2 + 0.05, z1: zFront + 0.05 };
     return { group: g, slots, hitMeshes: slots.map(s => s.hit), collider };
   };
+})();
+
+</script>
+<script>
+// =====================================================================
+//  Die Hütte als Menü: Ablage und Tablett am Tisch, Karten an der Wand,
+//  Steuerungs-Plakat, großes Schild über dem Tisch, Einstellungsschublade.
+//  Alles Anwählbare ist ein "ui"-Objekt: { hint(), use(), hover(an) }.
+// =====================================================================
+(function () {
+  const { room, table, shelf: SH } = TK.CFG;
+  const T = TK.tex, TM = T.texMat, C = T.color;
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+  // act = Aktionen aus main.js, S = Spielzustand
+  TK.buildHouse = function (scene, shelf, S, act) {
+    const H = { hits: [], buttons: [], items: [], signs: [] };
+    const g = H.group = new THREE.Group(); scene.add(g);
+    const fixed = new THREE.Group(); g.add(fixed);         // wird am Ende verschmolzen
+    const frontZ = table.z + (table.rows * table.cell) / 2, railTop = table.top + 0.03;
+
+    function addHit(parent, w, h, d, x, y, z, ui) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hitMat);
+      m.position.set(x, y, z); m.userData.ui = ui; parent.add(m); H.hits.push(m);
+      return m;
+    }
+    function dyn(parent, sign, x, y, z, rx = 0) {
+      sign.mesh.position.set(x, y, z); sign.mesh.rotation.x = rx; parent.add(sign.mesh);
+      H.signs.push(sign);
+      return sign;
+    }
+
+    // ---------- Ablage auf der vorderen Bande ----------
+    const BN = TK.BENCH, bz = frontZ + table.rail / 2;
+    H.benchPos = (i, out = new THREE.Vector3()) => out.set(table.x + BN.x + i * BN.step, railTop + 0.012, bz);
+    const bw = BN.n * BN.step + 0.06, bx = table.x + BN.x + (BN.n - 1) * BN.step / 2;
+    TK.box(fixed, bw, 0.008, 0.21, bx, railTop, bz, C(0x2c1810));
+    for (let i = 0; i < BN.n; i++) {
+      const p = H.benchPos(i);
+      TK.box(fixed, BN.step - 0.03, 0.005, 0.17, p.x, railTop + 0.007, bz, C(0x8a5a33));
+    }
+    H.benchUi = { bench: true, hint: () => S.mouseCarry ? 'Auf die Ablage zurückstellen  [Klick]' : 'Ablage: Hier landen gekaufte Türme.', use: () => act.toBench() };
+    addHit(g, bw, 0.02, 0.21, bx, railTop + 0.002, bz, H.benchUi);
+
+    // ---------- Tablett ----------
+    const TR = table.tray, tray = new THREE.Group();
+    tray.position.set(table.x + TR.x, railTop, frontZ + TR.d / 2 - 0.005); g.add(tray);
+    const tw = TM('shelfWood'), base = new THREE.Group(); tray.add(base);
+    TK.box(base, TR.w, 0.02, TR.d, 0, 0, 0, tw, 2);
+    for (const s of [-1, 1]) {
+      TK.box(base, TR.w, 0.035, 0.015, 0, 0, s * TR.d / 2, TM('tableWood'), 4);
+      TK.box(base, 0.015, 0.035, TR.d, s * TR.w / 2, 0, 0, TM('tableWood'), 4);
+      TK.box(base, 0.02, 0.05, 0.05, s * (TR.w / 2 + 0.02), 0.01, 0, C(0xd9b23a));
+    }
+    function button(x, z, w, color, lines, hint, use, lab) {
+      TK.box(base, w + 0.02, 0.012, 0.1, x, 0.02, z, C(0x2b2b30));
+      const cap = TK.box(tray, w, 0.03, 0.08, x, 0.03, z, C(color));
+      const b = { x, z, w, cap, press: 0, tray, ui: { hint, use: () => { b.press = 1; use(); } } };
+      addHit(tray, w + 0.02, 0.05, 0.1, x, 0.04, z, b.ui);
+      b.ui.hover = on => { b.hot = on; };
+      dyn(tray, T.tag(lab.w, lab.w * 0.34, lines), lab.x, 0.022, lab.z, -Math.PI / 2);
+      H.buttons.push(b);
+      return b;
+    }
+    const under = (x, w = 0.165) => ({ x, z: 0.17, w });
+    button(-0.55, 0.075, 0.09, 0x3d5f8f, ['Welle', 'zurück'], () => 'Eine frühere Welle wählen (halbes Gold)', act.prev, under(-0.55));
+    H.start = button(-0.37, 0.075, 0.13, 0xb23a2e, () => S.over ? ['Neues', 'Spiel'] : ['Welle ' + S.next, 'starten'],
+      () => S.over ? 'Neues Spiel beginnen' : `Welle ${S.next} starten`, act.wave, under(-0.37));
+    button(-0.19, 0.075, 0.09, 0x3d5f8f, ['Welle', 'vor'], () => 'Bis zur nächsten neuen Welle vorspulen', act.next, under(-0.19));
+    button(-0.01, 0.075, 0.09, 0xd9b23a, () => ['Tempo', 'x' + S.speed], () => 'Spieltempo umschalten', act.speed, under(-0.01));
+    button(0.17, 0.075, 0.09, 0x6d7178, () => S.frozen ? ['Weiter-', 'spielen'] : ['Pause'], () => S.frozen ? 'Weiterspielen' : 'Ritter anhalten', act.freeze, under(0.17));
+    button(0.0, -0.13, 0.09, 0x3f8a46, () => ['Turmplatz +1', TK.slotPrice()], () => 'Einen Turm mehr aufstellen dürfen: ' + TK.slotPrice(), act.slot, { x: 0.2, z: -0.13, w: 0.24 });
+    // kleines Schild
+    dyn(tray, T.sign(0.46, 0.15, 640, (c, w, h) => {
+      T.board(c, w, h, '#3b2416', '#f2c94c', 8);
+      c.textAlign = 'center'; c.fillStyle = '#f2c94c'; c.font = `700 66px ${T.TEXT}`;
+      c.fillText(S.over ? 'Burg gefallen' : S.active ? `Welle ${S.wave} läuft` : `Welle ${S.next} bereit`, w / 2, 90);
+      c.fillStyle = '#efe1bf'; c.font = `50px ${T.TEXT}`;
+      c.fillText(`Türme ${S.placed} von ${S.slots}`, w / 2, 165);
+    }, { key: () => [S.over, S.active, S.wave, S.next, S.placed, S.slots].join() }), -0.36, 0.085, -0.12, -0.75);
+    TK.box(base, 0.4, 0.06, 0.02, -0.36, 0.02, -0.17, TM('tableWood'), 4);
+    // Verkaufskiste
+    const cx = 0.49, cr = TM('crate');
+    TK.box(base, 0.24, 0.02, 0.24, cx, 0.02, -0.05, cr, 4);
+    for (const s of [-1, 1]) { TK.box(base, 0.24, 0.08, 0.02, cx, 0.02, -0.05 + s * 0.11, cr, 4); TK.box(base, 0.02, 0.08, 0.24, cx + s * 0.11, 0.02, -0.05, cr, 4); }
+    dyn(tray, T.tag(0.24, 0.0816, ['Verkaufen', '70 % zurück']), cx, 0.022, 0.13, -Math.PI / 2);
+    H.sellUi = { sell: true, hint: () => S.mouseCarry ? `Verkaufen: +${act.sellValue(S.mouseCarry.t)} Gold  [Klick]` : 'Verkaufskiste: Stell einen Turm hinein, du bekommst 70 % zurück.', use: () => act.sellMouse() };
+    addHit(tray, 0.24, 0.1, 0.24, cx, 0.06, -0.05, H.sellUi);
+    H.sellPos = new THREE.Vector3(table.x + TR.x + cx, railTop + 0.04, tray.position.z - 0.05);
+    TK.bake(base);
+
+    // ---------- großes Schild über dem Tisch ----------
+    const big = new THREE.Group(); big.position.set(table.x, 2.62, table.z - 1.55); g.add(big);
+    TK.box(big, 1.9, 0.72, 0.05, 0, -0.36, -0.03, TM('tableWood'), 2, false);
+    for (const s of [-1, 1]) TK.box(big, 0.03, room.h - 2.98, 0.03, s * 0.8, 0.36, -0.03, C(0x2b2b30), 0, false);
+    TK.bake(big);
+    dyn(big, T.sign(1.8, 0.62, 1200, (c, w, h) => {
+      T.board(c, w, h, '#3b2416', '#5a3a22', 14);
+      c.textAlign = 'center';
+      const page = S.page;
+      const [head, lines] = page != null ? [`Anleitung ${page + 1}/${GUIDE.length}: ${GUIDE[page][0]}`, GUIDE[page].slice(1)]
+        : S.over ? ['Die Burg ist gefallen', [`Die Ritter haben sie in Welle ${S.wave} eingenommen.`, 'Drück am Tablett auf den roten Knopf für ein neues Spiel.']]
+        : S.frozen ? ['Pause', ['Am Tablett geht es weiter.']]
+        : [TK.board.map.name, [S.active ? `Welle ${S.wave} läuft` : `Welle ${S.next} ist bereit`, `Türme ${S.placed} von ${S.slots}   ·   Beste Welle ${TK.settings.best(TK.board.map.id)}`]];
+      c.fillStyle = '#f2c94c'; c.font = `700 ${page != null ? 60 : 92}px ${page != null ? T.TEXT : T.PIXEL}`; c.fillText(head, w / 2, 122);
+      c.fillStyle = '#efe1bf'; c.font = `44px ${T.TEXT}`;
+      lines.forEach((l, i) => c.fillText(l, w / 2, 215 + i * 66));
+    }, { key: () => [S.page, S.over, S.frozen, S.active, S.wave, S.next, S.placed, S.slots, TK.board.map.id].join() }), 0, 0, 0.001);
+
+    // ---------- Karten an der Wand links vom Regal ----------
+    const wz = -room.d / 2;
+    dyn(g, T.tag(1.5, 0.24, ['Karte wählen']), -4.1, 2.62, wz + 0.03);
+    TK.MAPS.forEach((m, i) => {
+      const x = -5.6 + i * 1.5, y = 1.75, w = 1.3, h = 1.1;
+      const isOn = () => TK.board.map === m;
+      TK.box(fixed, w + 0.1, h + 0.1, 0.04, x, y - h / 2 - 0.05, wz + 0.02, TM('tableWood'), 2);
+      let hot = false;
+      const s = dyn(g, T.sign(w, h, 780, (c, W, HH) => {
+        T.board(c, W, HH, '#e9d8b0', isOn() ? '#f2c94c' : hot ? '#fff1b0' : '#5b3a1e', isOn() || hot ? 26 : 10);
+        const s = 21, ox = (W - 32 * s) / 2, oy = 46;
+        c.fillStyle = '#2f7a3c'; c.fillRect(ox, oy, 32 * s, 19 * s);
+        c.strokeStyle = '#a97f4f'; c.lineWidth = s; c.lineJoin = 'miter'; c.beginPath();
+        m.path.forEach(([a, b], k) => c[k ? 'lineTo' : 'moveTo'](ox + (a + 0.5) * s, oy + (b + 0.5) * s)); c.stroke();
+        const K = m.castle; c.fillStyle = '#8f8a80'; c.fillRect(ox + K.c0 * s, oy + K.r0 * s, (K.c1 - K.c0 + 1) * s, (K.r1 - K.r0 + 1) * s);
+        c.fillStyle = '#3d5f8f'; for (const [a, b] of [[K.c0, K.r0], [K.c1, K.r0], [K.c0, K.r1], [K.c1, K.r1]]) c.fillRect(ox + a * s, oy + b * s, s, s);
+        c.textAlign = 'center'; c.fillStyle = '#2b1a0c'; c.font = `700 62px ${T.TEXT}`; c.fillText(m.name, W / 2, 530);
+        c.font = `40px ${T.TEXT}`; c.fillText(`${m.level}  ·  Beste Welle: ${TK.settings.best(m.id)}`, W / 2, 595);
+      }, { key: () => [isOn(), TK.settings.best(m.id)].join() }), x, y, wz + 0.045);
+      addHit(g, w, h, 0.05, x, y, wz + 0.04, {
+        hint: () => isOn() ? m.name + ': diese Karte liegt gerade auf dem Tisch.' : `${m.name} (${m.level}) auf den Tisch legen  [Klick]`,
+        use: () => act.map(m), hover: on => { hot = on; s.redraw(); },
+      });
+    });
+
+    // ---------- Steuerungs-Plakat rechts vom Regal ----------
+    TK.box(fixed, 3.5, 1.9, 0.04, 3.9, 0.85, wz + 0.02, TM('tableWood'), 2);
+    dyn(g, T.sign(3.4, 1.8, 1500, (c, w, h) => {
+      T.board(c, w, h, '#e9d8b0', '#5b3a1e', 12);
+      const col = (x, head, rows) => {
+        c.textAlign = 'left'; c.fillStyle = '#7a2c20'; c.font = `700 50px ${T.TEXT}`; c.fillText(head, x, 80);
+        rows.forEach(([k, v], i) => {
+          c.fillStyle = '#2b1a0c'; c.font = `700 32px ${T.TEXT}`; c.fillText(k, x, 145 + i * 78);
+          c.font = `30px ${T.TEXT}`; c.fillText(v, x, 180 + i * 78);
+        });
+      };
+      col(50, 'VR-Brille', [['Greiftaste gedrückt halten', 'Turm in die Hand nehmen, loslassen = hinstellen'], ['Zeigefinger-Taste', 'mit dem Laser wählen und kaufen'], ['Linker Stick', 'laufen, gegen den Tisch = hinaufsteigen'],
+        ['Rechter Stick', 'drehen, hoch/runter = größer/kleiner'], ['Linke Handfläche ansehen', 'zeigt Gold, Burg und Welle'], ['A  /  B', 'Welle starten  /  Tempo'], ['X', 'Pause'], ['Knöpfe am Tablett', 'anzielen oder mit der Hand drücken']]);
+      col(790, 'PC', [['W A S D', 'laufen, gegen den Tisch = hinaufsteigen'], ['Shift  /  C', 'rennen  /  ducken'], ['Maus', 'umschauen'], ['Linksklick oder E', 'kaufen, Turm nehmen, hinstellen'],
+        ['Rechtsklick', 'Turm zurückstellen'], ['P', 'Pause'], ['Esc', 'Maus freigeben']]);
+    }), 3.9, 1.8, wz + 0.045);
+
+    TK.bake(fixed);
+
+    // ---------- Einstellungsschublade: jede Option ist ein Gegenstand ----------
+    const drawer = shelf.slots.find(s => s.id === 'drawer1');
+    const keys = Object.keys(TK.settings.DEF), dw = (SH.w - 0.25) / keys.length;
+    keys.forEach((k, i) => {
+      const def = TK.settings.DEF[k], x = (i - (keys.length - 1) / 2) * dw;
+      const mesh = TK.bake(TK.models[def.model]());
+      const home = new THREE.Vector3(x, 0.052, -0.13);
+      mesh.position.copy(home); mesh.scale.setScalar(def.model === 'hourglass' ? 0.75 : 1.15);
+      mesh.traverse(o => { o.castShadow = false; });
+      drawer.drawerObj.add(mesh);
+      const tag = T.tag(dw - 0.03, 0.11, () => [def.name, TK.settings.label(k)]);
+      tag.mesh.position.set(x, 0.1, -0.31); tag.mesh.rotation.x = -0.75; drawer.drawerObj.add(tag.mesh);
+      const it = { key: k, mesh, home, tag, held: false,
+        toggle() { TK.settings.next(k); tag.redraw(); act.setting(k); } };
+      it.ui = { hint: () => `${def.name}: ${TK.settings.label(k)}  [Klick: ändern]`, use: () => { it.spin = 1; it.toggle(); } };
+      it.hit = addHit(drawer.drawerObj, dw - 0.05, 0.12, 0.3, x, 0.1, -0.2, it.ui);
+      H.items.push(it);
+    });
+    H.drawer = drawer; drawer.open = 0; drawer.isOpen = false;
+
+    H.refresh = () => { for (const s of H.signs) s.refresh(); const p = shelf.slots.find(s => s.id === 'slot'); p.tag.refresh(); };
+    H.update = function (dt) {
+      for (const b of H.buttons) {
+        b.press = Math.max(0, b.press - dt * 4);
+        b.cap.position.y = 0.045 - Math.sin(b.press * Math.PI) * 0.014 + (b.hot ? 0.006 : 0);
+      }
+      drawer.open += ((drawer.isOpen ? 1 : 0) - drawer.open) * Math.min(1, dt * 7);
+      drawer.drawerObj.position.z = SH.d - 0.01 + drawer.open * 0.4;
+      for (const it of H.items) {
+        it.spin = Math.max(0, (it.spin || 0) - dt * 2);
+        if (!it.held) { it.mesh.position.lerp(it.home, Math.min(1, dt * 10)); it.mesh.rotation.y = 0.3 + it.spin * Math.PI * 2; }
+      }
+    };
+    return H;
+  };
+
+  // Seiten für das Buch „Anleitung“
+  const GUIDE = TK.GUIDE = [
+    ['Ziel', 'Ritter laufen vom Holztor über den Erdweg zur Burg.', 'Jeder, der ankommt, kostet die Burg Leben.', 'Stell Türme neben den Weg, um sie aufzuhalten.'],
+    ['Türme', 'Kauf Türme am Regal. Sie landen auf der Ablage am Tisch.', 'Nimm sie dort und stell sie auf ein freies grünes Feld.', 'Zwischen den Wellen kannst du sie auch umstellen.'],
+    ['Turmarten', 'Bogenturm: schnell, gegen einzelne Ritter.', 'Kanonenturm: trifft mehrere auf einmal.', 'Frostturm: bremst die Ritter ab.'],
+    ['Gold', 'Ritter und geschaffte Wellen bringen Gold.', 'Es passt nur eine begrenzte Zahl Türme auf den Tisch.', 'Weitere Turmplätze kaufst du am Tablett oder am Regal.'],
+  ];
 })();
 
 </script>
@@ -1050,7 +1340,7 @@ TK.makeWave = function (n) {
   const P = TK.CFG.player, R = TK.CFG.room;
   const TM = TK.tex.texMat;
 
-  TK.Player = function (camera, colliders) {
+  TK.Player = function (camera, colliders, tableRects) {
     const self = this;
     this.camera = camera;
     this.pos = new THREE.Vector3(0, 0, 3.6);
@@ -1104,16 +1394,15 @@ TK.makeWave = function (n) {
     addEventListener('blur', () => { this.keys = {}; });
 
     this.look = function (dx, dy) {
-      this.yaw -= dx * P.sens;
-      this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - dy * P.sens));
+      this.yaw -= dx * P.sens * TK.settings.factor('turn');
+      this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - dy * P.sens * TK.settings.factor('turn')));
     };
 
     // Kreis gegen Rechteck auseinanderschieben
-    function collide(p) {
-      const r = P.radius;
+    function collide(p, r, rects) {
       p.x = Math.max(-R.w / 2 + r, Math.min(R.w / 2 - r, p.x));
       p.z = Math.max(-R.d / 2 + r, Math.min(R.d / 2 - r, p.z));
-      for (const b of colliders) {
+      for (const b of rects) {
         const cx = Math.max(b.x0, Math.min(b.x1, p.x)), cz = Math.max(b.z0, Math.min(b.z1, p.z));
         const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
         if (d2 < r * r) {
@@ -1127,7 +1416,33 @@ TK.makeWave = function (n) {
       }
     }
 
-    this.collide = collide;
+    // Ein Schritt: p bewegt sich um mv. Wer kurz gegen den Tisch läuft, steigt hinauf,
+    // wer über den Rand hinausläuft, steigt wieder herunter. floor = Bodenhöhe (weich).
+    this.floor = 0; this.onTable = false;
+    let push = 0;
+    const withTable = [...colliders, ...tableRects];
+    this.step = function (p, mv, dt, r) {
+      p.x += mv.x; p.z += mv.z;
+      if (this.onTable) {
+        collide(p, r, colliders);
+        const out = Math.min(...tableRects.map(b => Math.hypot(Math.max(b.x0 - p.x, 0, p.x - b.x1), Math.max(b.z0 - p.z, 0, p.z - b.z1))));
+        if (out > r + 0.08) { this.onTable = false; push = 0; }
+      } else {
+        const x = p.x, z = p.z;
+        collide(p, r, colliders);
+        const x1 = p.x, z1 = p.z;
+        collide(p, r, withTable);
+        // nur zählen, wenn man wirklich auf den Tisch zuläuft, nicht daran entlang
+        const back = Math.hypot(p.x - x1, p.z - z1), len = Math.hypot(mv.x, mv.z);
+        push = back > len * 0.6 && len > 0 ? push + dt : 0;
+        if (push > 0.35) { this.onTable = true; push = 0; }
+      }
+    };
+    this.stepFloor = function (dt) {
+      const goal = this.onTable ? TK.CFG.table.top + 0.02 : 0;
+      this.floor += (goal - this.floor) * Math.min(1, dt * 7);
+      if (Math.abs(goal - this.floor) < 0.002) this.floor = goal;
+    };
 
     const fwd = new THREE.Vector3(), right = new THREE.Vector3(), mv = new THREE.Vector3();
     this.update = function (dt, time) {
@@ -1143,16 +1458,17 @@ TK.makeWave = function (n) {
       if (k.ArrowRight) this.yaw -= 2.2 * dt;
       this.moving = mv.lengthSq() > 0;
       if (this.moving) {
-        const sp = (k.ShiftLeft || k.ShiftRight) && !this.crouch ? P.sprint : P.speed * (this.crouch ? 0.55 : 1);
+        let sp = (k.ShiftLeft || k.ShiftRight) && !this.crouch ? P.sprint : P.speed * (this.crouch ? 0.55 : 1);
+        sp *= TK.settings.factor('move');
         mv.normalize().multiplyScalar(sp * dt);
-        this.pos.add(mv);
-        collide(this.pos);
+        this.step(this.pos, mv, dt, P.radius);
         this.bob += dt * (sp * 2.6);
       }
+      this.stepFloor(dt);
       const targetEye = this.crouch ? P.crouchEye : P.eye;
       this.eye += (targetEye - this.eye) * Math.min(1, dt * 10);
       const bobY = this.moving ? Math.abs(Math.sin(this.bob)) * 0.035 : 0;
-      camera.position.set(this.pos.x, this.eye + bobY, this.pos.z);
+      camera.position.set(this.pos.x, this.floor + this.eye + bobY, this.pos.z);
       camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
 
       // Arme: Wippen beim Laufen, leichtes Atmen, Schlag beim Klicken
@@ -1196,7 +1512,7 @@ TK.makeWave = function (n) {
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
     const camQ = new THREE.Quaternion();
     this.sync = function () {
-      for (const id in towerPools) towerPools[id].sync(this.towers.filter(t => t.type === id).map(t => t.mesh));
+      for (const id in towerPools) towerPools[id].sync(this.all.filter(t => t.type === id && !t.hidden).map(t => t.mesh));
       for (const id in knightPools) knightPools[id].sync(this.enemies.filter(e => e.type === id && !e.dead && e.placed).map(e => e.mesh));
     };
 
@@ -1223,31 +1539,38 @@ TK.makeWave = function (n) {
       e.fg.position.x = -0.038 * (1 - e.fg.scale.x);
       if (e.hp <= 0) {
         e.dead = true;
-        state.gold += e.def.reward;
+        state.gold += Math.max(1, Math.round(e.def.reward * state.goldMul));
         this.puff(e.pos, e.def.armor, 10);
         events.onKill(e);
       }
     };
 
     // ---------- Türme ----------
-    this.addTower = function (type, c, r) {
-      const def = TK.TOWERS[type];
-      const mesh = towerPools[type].create();
-      mesh.add(new THREE.Mesh(hitGeo, hitMat));          // unsichtbar, nur zum Anzielen
-      const p = B.toWorld(c, r);
-      mesh.position.copy(p);
-      mesh.rotation.y = Math.random() * Math.PI * 2;
-      const t = { type, def, mesh, c, r, pos: p, cool: 0, head: mesh.userData.head, spent: def.cost };
-      this.towers.push(t);
-      B.grid[c][r] = 3; B.towerAt[c + ',' + r] = t;
-      this.puff(p, 0xcfc6b0, 6);
+    // all = jeder Turm (Ablage, Hand, Tisch), towers = nur die auf dem Tisch
+    this.all = [];
+    this.makeTower = function (type) {
+      const def = TK.TOWERS[type], mesh = towerPools[type].create();
+      const hit = new THREE.Mesh(hitGeo, hitMat);        // unsichtbar, nur zum Anzielen
+      mesh.add(hit);
+      const t = { type, def, mesh, hit, pos: new THREE.Vector3(), cool: 0, head: mesh.userData.head, spent: def.cost };
+      hit.userData.tower = t;
+      this.all.push(t);
       return t;
     };
-    this.removeTower = function (t) {
+    this.place = function (t, c, r) {
+      t.c = c; t.r = r; t.placed = true; t.cool = 0;
+      t.pos.copy(B.toWorld(c, r)); t.mesh.position.copy(t.pos);
+      this.towers.push(t);
+      B.grid[c][r] = 3; B.towerAt[c + ',' + r] = t;
+      this.puff(t.pos, 0xcfc6b0, 6);
+    };
+    this.lift = function (t) {
+      if (!t.placed) return;
+      t.placed = false;
       this.towers.splice(this.towers.indexOf(t), 1);
       B.grid[t.c][t.r] = 0; delete B.towerAt[t.c + ',' + t.r];
-      this.puff(t.pos, 0x8f8a80, 10);
     };
+    this.destroy = function (t) { this.lift(t); this.all.splice(this.all.indexOf(t), 1); };
 
     // ---------- Geschosse ----------
     const shotGeo = {
@@ -1373,7 +1696,7 @@ TK.makeWave = function (n) {
     };
 
     this.clear = function () {
-      for (const t of [...this.towers]) this.removeTower(t);
+      for (const t of [...this.all]) this.destroy(t);
       for (const e of this.enemies) scene.remove(e.bar);
       for (const s of this.shots) scene.remove(s.m);
       this.enemies = []; this.shots = []; this.parts = [];
@@ -1386,32 +1709,12 @@ TK.makeWave = function (n) {
 // =====================================================================
 //  VR-Modus (WebXR) für Meta Quest 3: Kopf, Controller, Laserzeiger,
 //  Laufen mit den Sticks und alle Anzeigen als Schilder im Raum.
+//  Türme werden mit der Greiftaste in die Hand genommen.
 //  Ohne VR-Brille bleibt dieser Teil einfach inaktiv.
 // =====================================================================
 (function () {
   const R = TK.CFG.room, SH = TK.CFG.shelf, P = TK.CFG.player;
   const FONT = '"Pixelify Sans", monospace', TEXT = 'system-ui, Roboto, sans-serif';   // Fließtext gut lesbar
-
-  const PANELS = {
-    vrhelp: { title: 'TableKnights', buttons: [['Los geht’s', 'resume']], lines: [
-      'Zeigen und Zeigefinger-Taste: wählen, bauen, abreißen',
-      'Linker Stick: laufen   ·   Rechter Stick links/rechts: drehen',
-      'Rechter Stick hoch/runter: größer oder kleiner werden',
-      'Greiftaste oder B / Y: Gegenstand weglegen',
-      'A: nächste Welle starten   ·   X: Pause',
-      '',
-      'Hol dir am Regal hinter dem Tisch einen Turm und stell ihn',
-      'neben den Weg. Der Laser reicht durch den ganzen Raum.'] },
-    pause: { title: 'Pause', buttons: [['Weiterspielen', 'resume'], ['Steuerung', 'vrhelp'], ['VR beenden', 'exit']], lines: ['Die Ritter warten auf dich.'] },
-    help: { title: 'Anleitung', buttons: [['Weiterspielen', 'resume'], ['Steuerung', 'vrhelp']], lines: [
-      'Die Ritter laufen vom Holztor links über den Erdweg zur Burg.',
-      'Jeder, der ankommt, kostet die Burg Leben.',
-      'Bogenturm: schnell, einzelne Ziele.',
-      'Kanonenturm: Flächenschaden.   Frostturm: bremst.',
-      'Hammer: Turm abreißen, 70 % Gold zurück.',
-      'Horn: nächste Welle. Nach jeder Welle gibt es Bonusgold.'] },
-    over: { title: 'Die Burg ist gefallen', buttons: [['Neues Spiel', 'restart'], ['VR beenden', 'exit']], lines: [] },
-  };
 
   TK.buildVR = function (o) {
     const { renderer, scene, camera, rig, player, state } = o;
@@ -1419,10 +1722,11 @@ TK.makeWave = function (n) {
     xr.enabled = true;
     xr.setReferenceSpaceType('local-floor');
     const vr = { active: false, visible: true };
-    let session = null, frames = 0, activeHand = 'right', heldObj = null;
-    let height = 0, canTurn = true, pendingPanel = null;
+    let session = null, frames = 0, activeHand = 'right';
+    let height = 0, canTurn = true;
     const head = new THREE.Vector3(), fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), q = new THREE.Quaternion();
-    const Y = new THREE.Vector3(0, 1, 0);
+    const Y = new THREE.Vector3(0, 1, 0), mv = new THREE.Vector3(), target = new THREE.Vector3();
+    let turnV = 0;
 
     // ---------- Schild mit Text (Canvas-Textur) ----------
     function board(pw, ph, w, h, order) {
@@ -1448,26 +1752,28 @@ TK.makeWave = function (n) {
       return out;
     }
 
-    const stats = board(512, 360, 0.2, 0.14, 11);
+    const stats = board(512, 400, 0.2, 0.156, 11);
     const hint = board(1024, 240, 0.64, 0.15, 12);
     const note = board(1024, 200, 0.7, 0.137, 13);
-    const panel = board(1200, 860, 1.2, 0.86, 10);
-    scene.add(hint.mesh, note.mesh, panel.mesh);
+    scene.add(hint.mesh, note.mesh, stats.mesh);
 
     // ---------- Controller mit Voxel-Hand und Laser ----------
     const hands = [0, 1].map(i => {
       const ctl = xr.getController(i);
       rig.add(ctl);
-      const h = { ctl, src: null, side: i ? 'left' : 'right', prev: [], arm: new THREE.Group(), hold: new THREE.Group() };
+      const grip = xr.getControllerGrip(i); rig.add(grip);
+      const h = { ctl, grip, src: null, side: i ? 'left' : 'right', prev: [], arm: new THREE.Group(), point: new THREE.Vector3(), grab: null, poke: null, near: null };
       ctl.add(h.arm);
-      h.hold.position.set(0, 0.03, -0.07); ctl.add(h.hold);
       ctl.addEventListener('connected', e => {
         h.src = e.data; h.prev = [];
         if (e.data.handedness !== 'none') h.side = e.data.handedness;
         buildArm(h); attach();
       });
-      ctl.addEventListener('disconnected', () => { h.src = null; attach(); });
-      ctl.addEventListener('selectstart', () => trigger(h));
+      ctl.addEventListener('disconnected', () => { release(h, h.grab); h.src = null; attach(); });
+      ctl.addEventListener('selectstart', () => trigger(h, 'select'));
+      ctl.addEventListener('selectend', () => release(h, 'select'));
+      ctl.addEventListener('squeezestart', () => trigger(h, 'squeeze'));
+      ctl.addEventListener('squeezeend', () => release(h, 'squeeze'));
       return h;
     });
     function buildArm(h) {
@@ -1488,20 +1794,11 @@ TK.makeWave = function (n) {
     const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, fog: false }));
     dot.renderOrder = 21; dot.visible = false; scene.add(dot);
 
-    // Laser + Gegenstand in die aktive Hand, Anzeige-Schild an die andere
     function attach() {
       const a = active();
-      laser.removeFromParent(); stats.mesh.removeFromParent();
-      hands.forEach(h => h.hold.clear());
-      if (!a) return;
-      a.ctl.add(laser);
-      if (heldObj) a.hold.add(heldObj);
-      const other = hands.find(h => h.src && h !== a) || a;
-      other.ctl.add(stats.mesh);
-      stats.mesh.position.set(0, 0.13, 0.02); stats.mesh.rotation.set(-0.6, 0, 0);
-      stats.mesh.visible = true;
+      laser.removeFromParent();
+      if (a) a.ctl.add(laser);
     }
-    vr.setHeld = obj => { heldObj = obj; attach(); };
 
     // ---------- Ein- und Aussteigen ----------
     vr.enter = async function () {
@@ -1510,9 +1807,10 @@ TK.makeWave = function (n) {
         const s = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] });
         session = s;
         s.addEventListener('end', () => {
+          for (const h of hands) release(h, h.grab);
           session = null; vr.active = false; vr.visible = true;
-          for (const m of [stats, hint, note, panel]) m.mesh.visible = false;
-          laser.visible = dot.visible = false; pendingPanel = null;
+          for (const m of [stats, hint, note]) m.mesh.visible = false;
+          laser.visible = dot.visible = false;
           rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0);
           shadowSize(2048);
           camera.fov = 70; camera.scale.set(1, 1, 1);
@@ -1523,8 +1821,9 @@ TK.makeWave = function (n) {
         xr.setFoveation(1);
         await xr.setSession(s);
         shadowSize(1024);
+        player.onTable = false; player.floor = 0; palmK = 0;
         frames = 0; height = 0; vr.active = true;
-        rig.position.set(0, 0, 2.6); rig.rotation.set(0, 0, 0);
+        rig.position.set(0, 0, 2.45); rig.rotation.set(0, 0, 0);
         o.onStart();
       } catch (e) {
         console.error(e);
@@ -1543,26 +1842,50 @@ TK.makeWave = function (n) {
     }).catch(() => {});
 
     // ---------- Anzeigen ----------
-    vr.setStats = function (S, max) {
+    let drawStats = null;                            // erst zeichnen, wenn die Tafel zu sehen ist
+    vr.setStats = function (S, max) { drawStats = () => paintStats(S, max); };
+    function paintStats(S, max) {
       const { g } = stats;
-      plate(stats, '#3b2416', '#5a3a22');
-      [['Gold', S.gold], ['Burg', S.hp + ' / ' + max], ['Welle', S.wave + (S.active ? ' läuft' : '')], ['Tempo', 'x' + S.speed]].forEach(([k, v], i) => {
-        const y = 70 + i * 66;
-        g.font = '48px ' + TEXT; g.textAlign = 'left'; g.fillStyle = '#efe1bf'; g.fillText(k, 34, y);
-        g.font = '600 48px ' + TEXT; g.textAlign = 'right'; g.fillStyle = '#f2c94c'; g.fillText(v, 478, y);
+      plate(stats, '#3b2416', '#f2c94c');
+      [['Gold', S.gold], ['Burg', S.hp + ' / ' + max], ['Welle', S.active ? S.wave + ' läuft' : S.next], ['Türme', S.placed + ' / ' + S.slots]].forEach(([k, v], i) => {
+        const y = 78 + i * 70;
+        g.font = '50px ' + TEXT; g.textAlign = 'left'; g.fillStyle = '#efe1bf'; g.fillText(k, 34, y);
+        g.font = '700 50px ' + TEXT; g.textAlign = 'right'; g.fillStyle = '#f2c94c'; g.fillText(v, 478, y);
       });
-      g.fillStyle = '#1d120a'; g.fillRect(34, 306, 444, 24);
-      g.fillStyle = '#e0584a'; g.fillRect(34, 306, 444 * S.hp / max, 24);
+      g.fillStyle = '#1d120a'; g.fillRect(34, 332, 444, 28);
+      g.fillStyle = '#e0584a'; g.fillRect(34, 332, 444 * S.hp / max, 28);
       stats.tex.needsUpdate = true;
-    };
+    }
+    // Geldtafel: erscheint nur, wenn man in die Handfläche schaut
+    let palmK = 0, palmOn = false;
+    const palm = new THREE.Vector3(), toHead = new THREE.Vector3(), handPos = new THREE.Vector3();
+    function updatePalm(dt) {
+      const side = TK.settings.factor('palm') ? 'right' : 'left', h = byside(side);
+      let see = false;
+      if (h && !h.grab) {
+        // x-Achse des Griffs zeigt bei der linken Hand aus der Handfläche heraus, rechts umgekehrt
+        palm.set(side === 'left' ? 1 : -1, 0, 0).transformDirection(h.grip.matrixWorld);
+        handPos.setFromMatrixPosition(h.grip.matrixWorld);
+        toHead.subVectors(head, handPos).normalize();
+        see = palm.dot(toHead) > (palmOn ? 0.55 : 0.72) && -toHead.dot(fwd) > 0.6;
+      }
+      palmOn = see;
+      palmK += ((see ? 1 : 0) - palmK) * Math.min(1, dt * 14);
+      stats.mesh.visible = palmK > 0.03;
+      if (stats.mesh.visible && h) {
+        if (drawStats) { drawStats(); drawStats = null; }
+        stats.mesh.position.copy(handPos).addScaledVector(toHead, 0.09); stats.mesh.position.y += 0.05;
+        stats.mesh.scale.setScalar(palmK); stats.mesh.lookAt(head);
+      }
+    }
     let hintText = '', hasHover = false;
     const hitPoint = new THREE.Vector3();
-    vr.setPointer = function (hit, text, on) {
+    vr.setPointer = function (hit, text, on, above) {
       if (!vr.active) return;
       hasHover = on && !!hit;
       if (hit) { hitPoint.copy(hit.point); laser.scale.z = hit.distance; } else laser.scale.z = 4;
       dot.visible = !!hit; dot.position.copy(hitPoint);
-      text = text.replace('[Klick: nehmen]', '[Taste: nehmen]').replace('[Klick]', '[Taste]');
+      text = text.replace(/ *\[Klick[^\]]*\]/, '');
       if (text !== hintText) {
         hintText = text;
         plate(hint, 'rgba(30,18,10,.88)', '#5a3a22');
@@ -1576,7 +1899,9 @@ TK.makeWave = function (n) {
         tmp.subVectors(hitPoint, head);
         const d = Math.min(tmp.length() * 0.8, 1.6);
         hint.mesh.position.copy(head).addScaledVector(tmp.normalize(), d);
-        hint.mesh.position.y += d * 0.17;
+        // bei Regal und Wandbildern darüber, damit kein Name verdeckt wird
+        if (above != null) hint.mesh.position.y = head.y + (above - head.y) * d / hitPoint.distanceTo(head) + 0.09 * d;
+        else hint.mesh.position.y += d * 0.17;
         hint.mesh.scale.setScalar(d);
         hint.mesh.lookAt(head);
       }
@@ -1603,75 +1928,30 @@ TK.makeWave = function (n) {
       return d;
     }
 
-    let buttons = [], hot = -1, curPanel = null;
-    vr.showPanel = function (name, extra) { pendingPanel = { name, extra }; state.mode = name === 'over' ? 'over' : 'paused'; };
-    vr.hidePanel = function () { pendingPanel = null; curPanel = null; panel.mesh.visible = false; };
-    function openPanel({ name, extra }) {
-      curPanel = { ...PANELS[name] };
-      if (extra && name === 'over') curPanel.lines = [extra];
-      hot = -1; drawPanel();
-      fwd.y = 0; fwd.normalize();
-      const d = clearDist(fwd, 1.5);
-      panel.mesh.position.copy(head).addScaledVector(fwd, d);
-      panel.mesh.position.y = Math.max(head.y - 0.05, 1.45);
-      panel.mesh.scale.setScalar(d / 1.5);
-      panel.mesh.lookAt(head.x, panel.mesh.position.y, head.z);
-      panel.mesh.visible = true; panel.mesh.updateMatrixWorld();
-      hint.mesh.visible = false; dot.visible = false; noteT = 0;
-    }
-    function drawPanel() {
-      const g = panel.g, p = curPanel;
-      plate(panel, '#efe1bf', '#3b2416');
-      g.textAlign = 'center'; g.fillStyle = '#3b2416'; g.font = '700 84px ' + FONT; g.fillText(p.title, 600, 120);
-      g.fillStyle = '#2b1a0c'; g.font = '36px ' + TEXT;
-      p.lines.forEach((l, i) => g.fillText(l, 600, 210 + i * 58));
-      const n = p.buttons.length, bw = n === 1 ? 460 : (1080 - (n - 1) * 30) / n, x0 = 600 - (n * bw + (n - 1) * 30) / 2;
-      buttons = p.buttons.map(([label, act], i) => ({ label, act, x: x0 + i * (bw + 30), y: 700, w: bw, h: 110 }));
-      buttons.forEach((b, i) => {
-        g.fillStyle = i === hot ? '#8a5a33' : '#5a3a22'; g.fillRect(b.x, b.y, b.w, b.h);
-        g.strokeStyle = i === hot ? '#f2c94c' : '#1d120a'; g.lineWidth = 6; g.strokeRect(b.x, b.y, b.w, b.h);
-        g.fillStyle = '#f2c94c'; g.font = '600 46px ' + FONT; g.fillText(b.label, b.x + b.w / 2, b.y + 70);
-      });
-      panel.tex.needsUpdate = true;
-    }
-
     // ---------- Zielen und Auslösen ----------
-    const pray = new THREE.Raycaster();
     vr.aim = function (ray) {
       const a = active(); if (!a) return false;
       ray.ray.origin.setFromMatrixPosition(a.ctl.matrixWorld);
       ray.ray.direction.set(0, 0, -1).transformDirection(a.ctl.matrixWorld);
-      ray.far = 16;
+      ray.far = 18;
       return true;
     };
-    function aimPanel() {
-      let h = -1;
-      laser.scale.z = 4; dot.visible = false;
-      if (vr.aim(pray)) {
-        const hit = pray.intersectObject(panel.mesh)[0];
-        if (hit) {
-          laser.scale.z = hit.distance; dot.visible = true; dot.position.copy(hit.point);
-          const x = hit.uv.x * panel.pw, y = (1 - hit.uv.y) * panel.ph;
-          h = buttons.findIndex(b => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h);
-        }
-      }
-      if (h !== hot) { hot = h; drawPanel(); if (h >= 0) vr.pulse(0.2, 20); }
+    // Gedrückt: liegt etwas Greifbares an der Hand, wird es genommen, sonst zielt der Laser
+    function trigger(h, by) {
+      if (!vr.active || frames < 4 || h.grab || state.mode !== 'play') return;
+      handPoint(h);
+      if (activeHand !== h.side) { activeHand = h.side; attach(); }
+      if (o.grab(h.side, h.point)) { h.grab = by; vr.pulse(0.6, 40, h); return; }
+      if (by === 'select') { vr.pulse(0.3, 25, h); o.use(); }
     }
-    function trigger(h) {
-      if (!vr.active || frames < 4) return;
-      if (active() !== h) { activeHand = h.side; attach(); vr.pulse(0.3, 30); return; }   // erst Hand wechseln
-      vr.pulse(0.3, 25);
-      if (curPanel) {
-        aimPanel();
-        if (hot < 0) return;
-        const act = buttons[hot].act;
-        if (act === 'exit') session.end();
-        else if (act === 'vrhelp') openPanel({ name: 'vrhelp' });
-        else o[act]();
-      } else if (state.mode === 'play') o.use();
+    function release(h, by) {
+      if (!h.grab || h.grab !== by) return;
+      h.grab = null; handPoint(h);
+      o.release(h.side, h.point); vr.pulse(0.4, 40, h);
     }
-    vr.pulse = function (strength, ms) {
-      const a = vr.active && active(), gp = a && a.src.gamepad;
+    function handPoint(h) { return h.point.set(0, -0.02, -0.05).applyMatrix4(h.ctl.matrixWorld); }
+    vr.pulse = function (strength, ms, hand) {
+      const a = vr.active && TK.settings.factor('buzz') && (hand || active()), gp = a && a.src && a.src.gamepad;
       try {
         const act = gp && gp.hapticActuators && gp.hapticActuators[0];
         if (act && act.pulse) Promise.resolve(act.pulse(strength, ms)).catch(() => {});
@@ -1696,7 +1976,7 @@ TK.makeWave = function (n) {
       if (frames < 4) return;
       if (frames === 4) {                            // Startplatz vor dem Tisch, Blick zum Regal
         turn(-Math.atan2(-fwd.x, -fwd.z));
-        rig.position.x -= head.x; rig.position.z += 2.6 - head.z;
+        rig.position.x -= head.x; rig.position.z += 2.45 - head.z;
         readHead();
       }
       for (const h of hands) {
@@ -1710,30 +1990,49 @@ TK.makeWave = function (n) {
             if (h.side === 'left') {
               if (Math.hypot(ax, ay) > 0.15) {
                 const yaw = Math.atan2(-fwd.x, -fwd.z);
-                const target = tmp.set(ax, 0, ay).applyAxisAngle(Y, yaw).multiplyScalar(P.speed * 0.75 * dt).add(head);
-                player.collide(target);
+                mv.set(ax, 0, ay).applyAxisAngle(Y, yaw).multiplyScalar(P.speed * 0.75 * TK.settings.factor('move') * dt);
+                target.copy(head); player.step(target, mv, dt, 0.2);
                 rig.position.x += target.x - head.x; rig.position.z += target.z - head.z;
                 readHead();
               }
             } else {
-              if (Math.abs(ax) > 0.7 && canTurn) { turn(-Math.sign(ax) * Math.PI / 6); canTurn = false; readHead(); }
-              if (Math.abs(ax) < 0.3) canTurn = true;
+              if (TK.settings.factor('turnMode')) {       // sanft: je weiter der Stick, desto schneller
+                const a = Math.max(0, (Math.abs(ax) - 0.15) / 0.85);
+                turnV += (-Math.sign(ax) * a * a * 2.1 * TK.settings.factor('turn') - turnV) * Math.min(1, dt * 12);
+                if (Math.abs(turnV) > 0.004) { turn(turnV * dt); readHead(); }
+              } else {
+                if (Math.abs(ax) > 0.7 && canTurn) { turn(-Math.sign(ax) * Math.PI / 6); canTurn = false; readHead(); }
+                if (Math.abs(ax) < 0.3) canTurn = true;
+              }
               if (Math.abs(ay) > 0.6 && Math.abs(ax) < 0.5) {
                 height = Math.max(-0.5, Math.min(1.2, height - Math.sign(ay) * 0.7 * dt));
-                rig.position.y = height; readHead();
               }
             }
-            if (hit(1) || hit(5)) o.drop();
-            if (hit(4)) (h.side === 'left' ? o.pause : o.wave)();
-          } else if (hit(4) && h.side === 'left' && curPanel && state.mode === 'paused') o.resume();
+            if (hit(4)) (h.side === 'left' ? o.freeze : o.wave)();
+            if (hit(5) && h.side === 'right') o.speed();
+          }
         }
         h.prev = down;
       }
-      if (pendingPanel) { const p = pendingPanel; pendingPanel = null; openPanel(p); }
-      laser.visible = true;
-      if (curPanel) aimPanel();
+      player.stepFloor(dt);
+      rig.position.y = player.floor + height; readHead();
+      updatePalm(dt);
+      let busy = false;
+      for (const h of hands) if (h.src && state.mode === 'play') {
+        handPoint(h);
+        if (h.grab) { o.carry(h.side, h.point); if (active() === h) busy = true; continue; }
+        const near = o.near(h.point);                       // greifbar? kurz antippen lassen
+        if (near && near !== h.near) vr.pulse(0.25, 15, h);
+        h.near = near;
+        if (near && active() === h) busy = true;
+        const p = near ? null : o.poke(h.point);            // Tablett-Knopf mit der Hand drücken
+        if (p && p !== h.poke) { vr.pulse(0.6, 40, h); p.ui.use(); }
+        h.poke = p;
+      }
+      vr.busy = busy;
+      laser.visible = !busy;
 
-      if (noteT > 0 && !curPanel) {
+      if (noteT > 0) {
         noteT -= dt;
         const flat = tmp.copy(fwd); flat.y = Math.max(-0.35, Math.min(0.35, flat.y)); flat.normalize();
         const d = clearDist(flat, 1.4);
@@ -1743,7 +2042,7 @@ TK.makeWave = function (n) {
         note.mesh.lookAt(head); note.mesh.visible = true;
       } else note.mesh.visible = false;
     };
-    vr.info = { hands, get panel() { return curPanel; }, get buttons() { return buttons; }, panelMesh: panel.mesh, head };
+    vr.info = { hands, head, stats, note, hint };
     if (document.fonts) document.fonts.load('48px "Pixelify Sans"').then(() => vr.setStats(state, TK.CFG.game.castleHP)).catch(() => {});
     return vr;
   };
@@ -1752,12 +2051,19 @@ TK.makeWave = function (n) {
 </script>
 <script>
 // =====================================================================
-//  Hauptprogramm: Szene, Spielzustand, Interaktion per Blick + Klick,
-//  Wellen, HUD und die Render-Schleife.
+//  Hauptprogramm: Szene, Spielzustand, Türme kaufen, greifen und
+//  aufstellen, Wellen, HUD und die Render-Schleife.
 // =====================================================================
 (function () {
-  const CFG = TK.CFG, B = TK.board;
+  const CFG = TK.CFG, B = TK.board, SET = TK.settings;
   const $ = id => document.getElementById(id);
+
+  // ---------- Spielzustand ----------
+  // next = gewählte Welle, cleared = höchste geschaffte Welle in diesem Spiel,
+  // slots = erlaubte Türme auf dem Tisch, page = aufgeschlagene Anleitungsseite
+  const S = TK.state = { gold: 0, hp: 0, wave: 0, next: 1, cleared: 0, active: false, queue: [], timer: 0, speed: 1, goldMul: 1,
+    slots: TK.SLOTS.start, placed: 0, frozen: false, over: false, page: null, mode: 'title', mouseCarry: null };
+  TK.slotPrice = () => S.slots >= TK.SLOTS.max ? 'ausgebaut' : TK.SLOTS.cost(S.slots) + ' Gold';
 
   // ---------- Renderer & Szene ----------
   const canvas = $('game');
@@ -1774,52 +2080,63 @@ TK.makeWave = function (n) {
   rig.add(camera); scene.add(rig);
 
   const world = TK.buildWorld(scene);
-  B.build(scene);
   const shelf = TK.buildShelf(scene);
-  TK.bake(scene, [world.felt, B.castle.userData.flag, B.marker, B.rangeRing, shelf.group]);
-  const player = new TK.Player(camera, [...world.colliders, shelf.collider]);
+  TK.bake(scene, [world.felt, shelf.group]);
+  B.build(scene); B.setMap(TK.MAPS[0]);
+  const house = TK.buildHouse(scene, shelf, S, {
+    wave: () => startWave(), prev: () => chooseWave(-1), next: () => chooseWave(1), speed: () => toggleSpeed(), freeze: () => freeze(),
+    slot: () => buySlot(), map: m => chooseMap(m), setting: k => applySetting(k), toBench: () => mouseDrop({ bench: true }), sellMouse: () => mouseDrop({ sell: true }),
+    sellValue: t => Math.floor(t.spent * CFG.game.sellFactor),
+  });
+  const player = new TK.Player(camera, [...world.colliders, shelf.collider], world.tableRects);
+  player.pos.z = 2.9;
 
-  // ---------- Spielzustand ----------
-  const S = TK.state = { gold: 0, hp: 0, wave: 0, active: false, queue: [], timer: 0, speed: 1, mode: 'title', held: null };
   const combat = new TK.Combat(scene, S, {
     onKill: () => updateHud(),
     onReach: e => {
       S.hp = Math.max(0, S.hp - e.def.dmg);
       flash();
-      updateHud();
       if (S.hp <= 0) gameOver();
+      updateHud();
     },
   });
 
   const vr = TK.buildVR({
     renderer, scene, camera, rig, player, spot: world.spot, state: S,
-    use: () => useAction(),
-    drop: () => setHeld(null),
-    wave: () => startWave(),
-    speed: () => toggleSpeed(),
-    pause: () => pause(),
-    help: () => showPanel('help'),
-    resume: () => { if (S.mode === 'title' || S.mode === 'over') newGame(); resume(); },
-    restart: () => { newGame(); resume(); },
-    onStart: () => { if (document.pointerLockElement) document.exitPointerLock(); if (S.mode === 'title' || S.mode === 'over') newGame(); showPanel('vrhelp'); },
-    onEnd: () => { setHeld(null); resize(); if (S.mode !== 'over') showPanel('pause'); },
+    use: () => { updateHover(); useAction(); },
+    wave: () => startWave(), speed: () => toggleSpeed(), freeze: () => freeze(),
+    near: p => { const t = nearest(p); return t && (t.tower || t.item); },
+    grab: (hand, p) => grab(hand, p), carry: (hand, p) => moveCarry(hand, p), release: (hand, p) => letGo(hand, p),
+    poke: p => pokeButton(p),
+    onStart: () => { if (document.pointerLockElement) document.exitPointerLock(); mouseDrop(null); if (S.mode === 'title') newGame(); resume(); },
+    onEnd: () => { resize(); showPanel('pause'); },
   });
 
   function newGame() {
-    combat.clear();
-    Object.assign(S, { gold: CFG.game.startGold, hp: CFG.game.castleHP, wave: 0, active: false, queue: [], timer: 0, speed: 1 });
-    setHeld(null);
+    for (const k in carries) delete carries[k];
+    showMouseCarry(null);
+    combat.clear(); bench.fill(null);
+    Object.assign(S, { gold: B.map.startGold, goldMul: B.map.goldMul, hp: CFG.game.castleHP, wave: 0, next: 1, cleared: 0, active: false, queue: [], timer: 0,
+      slots: TK.SLOTS.start, frozen: false, over: false });
     updateHud();
   }
 
+  // ---------- Wellen ----------
   function startWave() {
+    if (S.over) { newGame(); return toast('Neues Spiel!'); }
     if (S.active) return toast('Die Welle läuft noch!');
-    S.wave++; S.active = true; S.timer = 0.5;
+    S.wave = S.next; S.active = true; S.timer = 0.5; S.frozen = false;
+    S.goldMul = B.map.goldMul * (S.wave <= S.cleared ? 0.5 : 1);      // Wiederholen bringt halbes Gold
     S.queue = TK.makeWave(S.wave);
     banner('Welle ' + S.wave);
     updateHud();
   }
-
+  function chooseWave(d) {
+    if (S.active) return toast('Die Welle läuft noch!');
+    const n = Math.max(1, Math.min(S.cleared + 1, S.next + d));
+    if (n === S.next) toast(d > 0 ? 'Schaff erst Welle ' + n + '.' : 'Das ist schon die erste Welle.');
+    S.next = n; updateHud();
+  }
   function updateWaves(dt) {
     if (!S.active) return;
     if (S.queue.length) {
@@ -1831,86 +2148,230 @@ TK.makeWave = function (n) {
       }
     } else if (!combat.enemies.length && S.hp > 0) {
       S.active = false;
-      const bonus = 20 + S.wave * 5;
+      const bonus = Math.round((20 + S.wave * 5) * (S.wave <= S.cleared ? 0.5 : 1));
       S.gold += bonus;
+      S.cleared = Math.max(S.cleared, S.wave); S.next = S.wave + 1;
+      SET.setBest(B.map.id, S.wave);
       toast(`Welle ${S.wave} geschafft! +${bonus} Gold`);
       updateHud();
     }
   }
-
-  // ---------- Gegenstand in der Hand ----------
-  let selectedSlot = null;
-  function setHeld(slot) {
-    if (selectedSlot) selectedSlot.frame.visible = false;
-    selectedSlot = slot;
-    S.held = slot ? slot.id : null;
-    let obj = null;
-    if (slot && slot.kind === 'tower') { obj = TK.models[slot.id](); obj.scale.setScalar(0.55); obj.position.set(0, 0.0, -0.02); }
-    if (slot && slot.id === 'sell') { obj = TK.models.hammer(); obj.position.set(0, -0.02, -0.03); obj.rotation.x = -0.4; }
-    if (obj) TK.bake(obj);
-    player.setHeld(obj);
-    vr.setHeld(obj ? obj.clone() : null);
-    $('held').textContent = slot ? 'In der Hand: ' + slot.title.split(' – ')[0] + '  (Rechtsklick: weglegen)' : '';
+  function toggleSpeed() { S.speed = S.speed === 1 ? 2 : 1; toast('Tempo x' + S.speed); updateHud(); }
+  function freeze() { if (S.over) return; S.frozen = !S.frozen; toast(S.frozen ? 'Pause' : 'Weiter geht’s!'); updateHud(); }
+  function gameOver() {
+    S.over = true; S.active = false; S.queue = [];
+    banner('Die Burg ist gefallen');
   }
 
-  // ---------- Was schaut der Spieler an? ----------
-  const ray = new THREE.Raycaster(); ray.far = CFG.player.reach;
-  const center = new THREE.Vector2(0, 0);
-  let lastHit = null;
-  let hover = null;          // {type:'slot', slot} | {type:'cell', c, r, tower}
+  // ---------- Kaufen ----------
+  const bench = new Array(TK.BENCH.n).fill(null), carries = {};     // carries: 'left' | 'right' | 'mouse'
+  const vA = new THREE.Vector3(), vB = new THREE.Vector3();
+  function buyTower(slot) {
+    const def = TK.TOWERS[slot.id];
+    if (S.over) return toast('Starte erst ein neues Spiel.');
+    if (S.gold < def.cost) return toast('Nicht genug Gold.');
+    const free = bench.filter(t => !t).length - Object.values(carries).filter(c => c.t).length;
+    if (free <= 0) return toast('Die Ablage am Tisch ist voll.');
+    S.gold -= def.cost;
+    const t = combat.makeTower(slot.id);
+    slot.item.getWorldPosition(t.mesh.position);
+    toBench(t, bench.indexOf(null));
+    toast(def.name + ' liegt auf der Ablage am Tisch.');
+    updateHud();
+  }
+  function buySlot() {
+    if (S.over) return toast('Starte erst ein neues Spiel.');
+    if (S.slots >= TK.SLOTS.max) return toast('Mehr Türme passen nicht.');
+    const cost = TK.SLOTS.cost(S.slots);
+    if (S.gold < cost) return toast(`Ein Turmplatz kostet ${cost} Gold.`);
+    S.gold -= cost; S.slots++;
+    toast(`Du darfst jetzt ${S.slots} Türme aufstellen.`); vr.pulse(0.6, 60);
+    updateHud();
+  }
 
-  function pick() {
-    if (vr.active) { if (!vr.aim(ray)) return null; } else { ray.setFromCamera(center, camera); ray.far = CFG.player.reach; }
-    const towerMeshes = combat.towers.map(t => t.mesh);
-    const hits = ray.intersectObjects([...shelf.hitMeshes, world.felt, ...towerMeshes], true);
-    if (!hits.length) return null;
-    const h = hits[0];
-    lastHit = h;
-    if (h.object.userData.slot) return { type: 'slot', slot: h.object.userData.slot };
-    let o = h.object;
-    while (o && !combat.towers.find(t => t.mesh === o)) o = o.parent;
-    if (o) { const t = combat.towers.find(t => t.mesh === o); return { type: 'cell', c: t.c, r: t.r, tower: t }; }
-    if (h.object === world.felt) {
-      const cell = B.toCell(h.point.x, h.point.z);
-      if (cell) return { type: 'cell', ...cell, tower: B.towerAt[cell.c + ',' + cell.r] };
+  // ---------- Türme bewegen ----------
+  function toBench(t, i) {
+    bench[i] = t; t.slot = i;
+    t.fly = { from: t.mesh.position.clone(), to: house.benchPos(i), k: 0 };
+  }
+  function lift(t) {                             // Turm aufnehmen, Herkunft merken
+    if (t.placed) {
+      if (S.active) { toast('Umstellen geht nur zwischen den Wellen.'); return null; }
+      const from = { c: t.c, r: t.r };
+      combat.lift(t); return { t, from };
+    }
+    const i = bench.indexOf(t); if (i < 0) return null;
+    bench[i] = null; t.fly = null;
+    return { t, from: { slot: i } };
+  }
+  const roomLeft = () => combat.towers.length < S.slots;
+  // Ziel: { cell } | { bench, slot } | { sell } | null (= zurück, wo er herkam)
+  function drop({ t, from }, to) {
+    if (to && to.sell) {
+      const v = Math.floor(t.spent * CFG.game.sellFactor);
+      S.gold += v; combat.puff(t.hidden ? house.sellPos : t.mesh.position, 0xd9b23a, 12); combat.destroy(t); toast(`Verkauft: +${v} Gold`);
+    } else if (to && to.cell && B.canBuild(to.cell.c, to.cell.r) && roomLeft()) {
+      combat.place(t, to.cell.c, to.cell.r);
+    } else {
+      if (to && to.cell) toast(!B.canBuild(to.cell.c, to.cell.r) ? 'Hier kann kein Turm stehen.' : `Nur ${S.slots} Türme erlaubt. Kauf einen Turmplatz dazu.`);
+      if (!(to && to.bench) && from.c != null && B.canBuild(from.c, from.r) && roomLeft()) combat.place(t, from.c, from.r);
+      else {
+        let i = to && to.slot != null ? to.slot : from.slot;
+        if (i == null || bench[i]) i = bench.indexOf(null);
+        toBench(t, i);
+      }
+    }
+    t.hidden = false;
+    updateHud();
+  }
+
+  // ---- mit der Hand (VR) ----
+  function nearest(p) {
+    let best = null, d = 0.13;
+    for (const t of combat.all) {
+      if (t.hidden || t.fly || Object.values(carries).some(c => c.t === t)) continue;
+      const m = t.mesh.position;                 // Abstand zur Turmachse (0 bis 18 cm hoch)
+      const k = Math.hypot(p.x - m.x, p.y - Math.max(m.y, Math.min(m.y + 0.18, p.y)), p.z - m.z);
+      if (k < d) { d = k; best = { tower: t }; }
+    }
+    if (house.drawer.open > 0.7) for (const it of house.items) {
+      if (it.held) continue;
+      const k = it.mesh.getWorldPosition(vA).distanceTo(p);
+      if (k < Math.min(d, 0.11)) { d = k; best = { item: it }; }
+    }
+    return best;
+  }
+  function grab(hand, p) {
+    const n = nearest(p); if (!n) return false;
+    if (n.item) { n.item.held = true; carries[hand] = { item: n.item }; return true; }
+    const c = lift(n.tower); if (!c) return false;
+    c.off = n.tower.mesh.position.clone().sub(p);
+    carries[hand] = c; return true;
+  }
+  function handTarget(m) {                       // wohin würde der Turm an Position m fallen?
+    if (Math.hypot(m.x - house.sellPos.x, m.z - house.sellPos.z) < 0.15 && Math.abs(m.y - house.sellPos.y) < 0.3) return { sell: true };
+    const h = m.y - B.top;
+    if (h < -0.2 || h > 0.45) return null;
+    const cell = B.toCell(m.x, m.z);
+    if (cell) return { cell };
+    house.benchPos(0, vB);
+    if (Math.abs(m.z - vB.z) < 0.17) {
+      const i = Math.round((m.x - vB.x) / TK.BENCH.step);
+      if (i >= -1 && i <= bench.length) return { bench: true, slot: Math.max(0, Math.min(bench.length - 1, i)) };
+    }
+    return null;
+  }
+  function moveCarry(hand, p) {
+    const c = carries[hand]; if (!c) return;
+    if (c.item) { const m = c.item.mesh; m.position.copy(m.parent.worldToLocal(vA.copy(p))); return; }
+    c.t.mesh.position.copy(p).add(c.off);
+  }
+  function letGo(hand, p) {
+    const c = carries[hand]; if (!c) return;
+    moveCarry(hand, p); delete carries[hand];
+    if (c.item) { c.item.held = false; c.item.toggle(); return; }
+    drop(c, handTarget(c.t.mesh.position));
+  }
+  function pokeButton(p) {
+    for (const b of house.buttons) {
+      b.tray.worldToLocal(vA.copy(p));
+      if (Math.abs(vA.x - b.x) < b.w / 2 + 0.01 && Math.abs(vA.z - b.z) < 0.05 && vA.y > 0.01 && vA.y < 0.095) return b;
     }
     return null;
   }
 
+  // ---- mit der Maus ----
+  function showMouseCarry(t) {
+    let obj = null;
+    if (t) { obj = TK.models[t.type](); obj.scale.setScalar(0.55); obj.position.set(0, 0, -0.02); TK.bake(obj); }
+    player.setHeld(obj);
+    $('held').textContent = t ? 'In der Hand: ' + t.def.name + '  (Rechtsklick: zurückstellen)' : '';
+  }
+  function mouseTake(t) {
+    const c = lift(t); if (!c) return;
+    t.hidden = true; carries.mouse = S.mouseCarry = c; showMouseCarry(t);
+  }
+  function mouseDrop(to) {
+    const c = carries.mouse; if (!c) return;
+    delete carries.mouse; S.mouseCarry = null; showMouseCarry(null);
+    drop(c, to);
+  }
+
+  // ---------- Was schaut der Spieler an? ----------
+  const ray = new THREE.Raycaster();
+  const center = new THREE.Vector2(0, 0);
+  let lastHit = null;
+  let hover = null;          // { ui } | { slot } | { tower } | { cell }
+  const hitMeshes = [...shelf.hitMeshes, ...house.hits];
+
+  function pick() {
+    if (vr.active) { if (vr.busy || !vr.aim(ray)) return null; } else { ray.setFromCamera(center, camera); ray.far = CFG.player.reach; }
+    const open = house.drawer.open > 0.5;
+    const list = hitMeshes.filter(m => open || !house.items.some(i => i.hit === m));
+    const hits = ray.intersectObjects([...list, world.felt, ...combat.all.filter(t => !t.hidden).map(t => t.hit)], false);
+    if (!hits.length) return null;
+    const h = hits[0], u = h.object.userData;
+    lastHit = h;
+    if (u.ui) return { ui: u.ui };
+    if (u.slot) return { slot: u.slot };
+    if (u.tower) return { tower: u.tower, cell: u.tower.placed ? { c: u.tower.c, r: u.tower.r } : null };
+    const cell = B.toCell(h.point.x, h.point.z);
+    return cell ? { cell, tower: B.towerAt[cell.c + ',' + cell.r] } : null;
+  }
+
+  function slotHint(s) {
+    if (s.kind === 'tower') return `${TK.TOWERS[s.id].name}, ${TK.TOWERS[s.id].cost} Gold: ${TK.TOWERS[s.id].desc}  [Klick: kaufen]`;
+    if (s.kind === 'locked') return s.title.replace(' – bald', '') + ': kommt in einer späteren Version';
+    if (s.id === 'slot') return `Turmplatz +1 (${TK.slotPrice()}): ${s.desc}  [Klick]`;
+    return s.title.replace(' – ', ' ') + ': ' + s.desc + '  [Klick]';
+  }
+  function previewAt(c, r, def) {
+    B.showMarker(c, r, B.canBuild(c, r) && roomLeft());
+    B.showRange(B.toWorld(c, r), def.range);
+  }
+
+  let lastUi = null, lastSlot = null;
   function updateHover() {
-    for (const s of shelf.slots) s.frame.visible = s === selectedSlot;
-    if (selectedSlot) selectedSlot.frame.userData.mat.color.set(0x7dff8a);
     B.hideHelpers();
     lastHit = null;
     hover = pick();
-    let hint = '';
-    if (hover && hover.type === 'slot') {
-      const s = hover.slot;
-      if (s !== selectedSlot) { s.frame.visible = true; s.frame.userData.mat.color.set(s.kind === 'locked' ? 0x9a8f7a : 0xffe27a); }
-      if (s.kind === 'tower') hint = `${TK.TOWERS[s.id].name} · ${TK.TOWERS[s.id].cost} Gold — ${TK.TOWERS[s.id].desc}  [Klick: nehmen]`;
-      else if (s.kind === 'locked') hint = s.title.replace(' – bald', '') + ' — kommt in einer späteren Version';
-      else hint = s.title.replace(' – ', ' ') + ' — ' + s.desc + '  [Klick]';
-      if (s.item) s.item.rotation.y += 0.02;
-    } else if (hover && hover.type === 'cell') {
-      const { c, r, tower } = hover;
-      if (S.held && TK.TOWERS[S.held]) {
-        const def = TK.TOWERS[S.held];
-        const ok = B.canBuild(c, r) && S.gold >= def.cost;
-        B.showMarker(c, r, ok);
-        B.showRange(B.toWorld(c, r), def.range);
-        hint = !B.canBuild(c, r) ? 'Hier kann nicht gebaut werden.' : S.gold < def.cost ? 'Nicht genug Gold.' : `${def.name} bauen (${def.cost} Gold)  [Klick]`;
-      } else if (S.held === 'sell') {
-        B.showMarker(c, r, !!tower);
-        hint = tower ? `${tower.def.name} abreißen: +${Math.floor(tower.spent * CFG.game.sellFactor)} Gold  [Klick]` : 'Zeige auf einen Turm.';
+    const ui = hover && hover.ui, slot = hover && hover.slot;
+    if (ui !== lastUi) { if (lastUi && lastUi.hover) lastUi.hover(false); if (ui && ui.hover) ui.hover(true); lastUi = ui; }
+    if (slot !== lastSlot) {
+      for (const s of shelf.slots) { s.frame.visible = s === slot; if (s.tag) s.tag.mesh.scale.setScalar(s === slot ? 1.15 : 1); }
+      lastSlot = slot;
+    }
+    let hint = '', above = null;
+    const mc = carries.mouse;
+    if (slot) {
+      slot.frame.userData.mat.color.set(slot.kind === 'locked' ? 0x9a8f7a : 0xffe27a);
+      hint = slotHint(slot); above = CFG.shelf.h + 0.12;
+      if (slot.item) slot.item.rotation.y += 0.02;
+    } else if (ui) {
+      hint = ui.hint();
+      if (lastHit.point.z < -4) above = Math.max(lastHit.point.y, 2.35) + 0.45;
+    } else if (hover) {
+      const { cell, tower } = hover;
+      if (mc) {
+        if (cell) {
+          previewAt(cell.c, cell.r, mc.t.def);
+          hint = !B.canBuild(cell.c, cell.r) ? 'Hier kann kein Turm stehen.' : !roomLeft() ? `Nur ${S.slots} Türme erlaubt. Kauf einen Turmplatz dazu.` : `${mc.t.def.name} hinstellen  [Klick]`;
+        } else hint = 'Auf die Ablage zurückstellen  [Klick]';
       } else if (tower) {
-        B.showRange(tower.pos, tower.def.range);
-        hint = tower.def.name + ' — ' + tower.def.desc;
-      } else {
-        hint = vr.active && combat.towers.length ? '' : 'Hol dir am Regal einen Turm, um hier zu bauen.';
-      }
+        if (tower.placed) B.showRange(tower.pos, tower.def.range);
+        hint = tower.def.name + ': ' + tower.def.desc;
+        if (vr.active) hint = tower.def.name + ': mit der Greiftaste in die Hand nehmen';
+        else if (!tower.placed || !S.active) hint += '  [Klick: nehmen]';
+      } else if (!combat.all.length) hint = 'Kauf am Regal einen Turm. Er landet hier vorn auf der Ablage.';
+    }
+    // Vorschau für Türme in der Hand
+    for (const k of ['left', 'right']) {
+      const c = carries[k]; if (!c || !c.t) continue;
+      const to = handTarget(c.t.mesh.position);
+      if (to && to.cell) previewAt(to.cell.c, to.cell.r, c.t.def);
     }
     $('hint').textContent = hint;
-    vr.setPointer(lastHit, hint, !!hover);
+    vr.setPointer(lastHit, hint, !!hover, above);
     $('cross').classList.toggle('on', !!hover);
   }
 
@@ -1918,39 +2379,39 @@ TK.makeWave = function (n) {
   function useAction() {
     if (!vr.active) player.doSwing();
     if (!hover) return;
-    if (hover.type === 'slot') return useSlot(hover.slot);
-    const { c, r, tower } = hover;
-    if (S.held && TK.TOWERS[S.held]) {
-      const def = TK.TOWERS[S.held];
-      if (!B.canBuild(c, r)) return toast('Hier kann nicht gebaut werden.');
-      if (S.gold < def.cost) return toast('Nicht genug Gold.');
-      S.gold -= def.cost;
-      combat.addTower(S.held, c, r);
-      vr.pulse(0.6, 60);
-      updateHud();
-    } else if (S.held === 'sell' && tower) {
-      S.gold += Math.floor(tower.spent * CFG.game.sellFactor);
-      combat.removeTower(tower);
-      vr.pulse(0.6, 60);
-      updateHud();
-    }
+    if (hover.slot) return useSlot(hover.slot);
+    if (hover.ui) return hover.ui.use();
+    const { cell, tower } = hover;
+    if (carries.mouse) return mouseDrop(cell ? { cell } : { bench: true, slot: tower && tower.slot });
+    if (tower) { if (vr.active) toast('Geh hin und nimm den Turm mit der Greiftaste.'); else mouseTake(tower); }
   }
-
-  function toggleSpeed() { S.speed = S.speed === 1 ? 2 : 1; toast('Tempo x' + S.speed); updateHud(); }
-
   function useSlot(s) {
-    if (s.drawerObj) { s.drawerObj.userData.open = 1; }
-    switch (s.kind) {
-      case 'tower': case 'tool': setHeld(selectedSlot === s ? null : s); break;
-      case 'locked': toast(s.title.replace(' – bald', '') + ': kommt in einer späteren Version.'); break;
-      case 'action':
-        if (s.id === 'wave') startWave();
-        if (s.id === 'speed') toggleSpeed();
-        if (s.id === 'help') showPanel('help');
-        if (s.id === 'restart') { newGame(); toast('Neues Spiel gestartet.'); }
-        break;
-    }
+    if (s.kind === 'tower') return buyTower(s);
+    if (s.id === 'drawer1') { s.isOpen = !s.isOpen; return; }
+    if (s.drawerObj) s.drawerObj.userData.open = 1;
+    if (s.kind === 'locked') return toast(s.title.replace(' – bald', '') + ': kommt in einer späteren Version.');
+    if (s.id === 'wave') startWave();
+    if (s.id === 'slot') buySlot();
+    if (s.id === 'speed') toggleSpeed();
+    if (s.id === 'help') { S.page = S.page == null ? 0 : S.page + 1 < TK.GUIDE.length ? S.page + 1 : null; updateHud(); }
+    if (s.id === 'restart' && sure('restart', 'Nochmal drücken, um wirklich neu zu beginnen.')) { newGame(); toast('Neues Spiel gestartet.'); }
   }
+  // Rückfrage, falls gerade ein Spiel läuft
+  let ask = null, askT = 0;
+  function sure(what, msg) {
+    if (S.over || (!S.wave && !combat.all.length)) return true;
+    if (ask === what && performance.now() - askT < 5000) { ask = null; return true; }
+    ask = what; askT = performance.now(); toast(msg);
+    return false;
+  }
+  function chooseMap(m) {
+    if (m === B.map) return toast(m.name + ' liegt schon auf dem Tisch.');
+    if (!sure(m.id, `Nochmal drücken: neues Spiel auf „${m.name}“.`)) return;
+    combat.clear(); B.setMap(m); newGame();
+    toast('Neue Karte: ' + m.name);
+  }
+  function applySetting(k) { if (k === 'shadow') world.spot.castShadow = !!SET.factor('shadow'); }
+  applySetting('shadow');
 
   // ---------- Maus & Pointer-Lock (mit Ersatz, falls gesperrt) ----------
   let locked = false, everLocked = false, dragMode = false, drag = null;
@@ -1984,7 +2445,7 @@ TK.makeWave = function (n) {
   });
   canvas.addEventListener('mousedown', e => {
     if (S.mode !== 'play') return;
-    if (e.button === 2) { setHeld(null); return; }
+    if (e.button === 2) { mouseDrop(null); return; }
     if (locked) useAction();
     else if (dragMode) drag = { x: e.clientX, y: e.clientY, moved: 0 };
     else requestLock();
@@ -1996,39 +2457,37 @@ TK.makeWave = function (n) {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && dragMode) (S.mode === 'play' ? pause() : S.mode === 'paused' && resume());
+    if (e.code === 'KeyP' && S.mode === 'play') freeze();
     if (e.code === 'KeyE' && S.mode === 'play') useAction();
   });
 
   // ---------- Menüs / Overlays ----------
   function showPanel(name) {
     if (document.pointerLockElement) document.exitPointerLock();
-    S.mode = name === 'over' ? 'over' : 'paused';
-    if (vr.active) vr.showPanel(name, $('overtext').textContent);
+    S.mode = 'paused';
     $('overlay').hidden = false;
-    for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== (name === 'vrhelp' ? 'pause' : name);
+    for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== name;
   }
   function pause() { if (S.mode === 'play') showPanel('pause'); }
-  function resume() { S.mode = 'play'; $('overlay').hidden = true; vr.hidePanel(); }
+  function resume() { S.mode = 'play'; $('overlay').hidden = true; }
   function play() {
-    if (S.mode === 'title' || S.mode === 'over') newGame();
     resume();
     if (!dragMode && !vr.active) requestLock();
-  }
-  function gameOver() {
-    $('overtext').textContent = `Die Ritter haben deine Burg in Welle ${S.wave} eingenommen.`;
-    showPanel('over');
   }
   for (const b of document.querySelectorAll('[data-play]')) b.addEventListener('click', play);
   for (const b of document.querySelectorAll('[data-vr]')) b.addEventListener('click', () => vr.enter());
 
   // ---------- HUD ----------
   function updateHud() {
+    S.placed = combat.towers.length;
     $('gold').textContent = S.gold;
     $('hp').textContent = S.hp + ' / ' + CFG.game.castleHP;
-    $('wave').textContent = S.wave + (S.active ? ' (läuft)' : '');
+    $('wave').textContent = S.active ? S.wave + ' (läuft)' : S.next;
+    $('towers').textContent = S.placed + ' / ' + S.slots;
     $('speed').textContent = 'x' + S.speed;
-    vr.setStats(S, CFG.game.castleHP);
     $('hpbar').style.width = (S.hp / CFG.game.castleHP * 100) + '%';
+    vr.setStats(S, CFG.game.castleHP);
+    house.refresh();
   }
   let toastT;
   function toast(msg) {
@@ -2061,23 +2520,22 @@ TK.makeWave = function (n) {
     if (vr.active) vr.update(dt);
     if (vr.active && !vr.visible) {
       // Quest-Menü ist offen: Spiel anhalten
-    } else if (S.mode === 'play') {
-      if (!vr.active) player.update(dt, time);
-      const gdt = dt * S.speed;
-      updateWaves(gdt);
-      combat.update(gdt, time, camera);
-      updateHover();
-    } else {
-      // im Menü langsam um den Tisch kreisen
-      if (S.mode === 'title' && !vr.active) {
-        const a = time * 0.08;
-        camera.position.set(Math.sin(a) * 3.8, 2.4, CFG.table.z + Math.cos(a) * 3.8);
-        camera.lookAt(0, CFG.table.top, CFG.table.z);
-      }
-      combat.update(0, time, camera);
+    } else if (S.mode === 'play' || S.mode === 'title') {
+      if (!vr.active) player.update(S.mode === 'play' ? dt : 0, time);
+      const run = S.mode === 'play' && !S.frozen && !S.over ? dt * S.speed : 0;
+      updateWaves(run);
+      combat.update(run, time, camera);
+      if (S.mode === 'play') updateHover();
+    } else combat.update(0, time, camera);
+    // gekaufte und zurückgelegte Türme fliegen im Bogen auf die Ablage
+    for (const t of combat.all) if (t.fly) {
+      const f = t.fly; f.k = Math.min(1, f.k + dt * 1.6);
+      const e = f.k * f.k * (3 - 2 * f.k);
+      t.mesh.position.lerpVectors(f.from, f.to, e); t.mesh.position.y += Math.sin(e * Math.PI) * 0.35;
+      if (f.k >= 1) t.fly = null;
     }
-    // Schubladen gleiten wieder zu
-    for (const s of shelf.slots) if (s.drawerObj) {
+    house.update(dt);
+    for (const s of shelf.slots) if (s.drawerObj && s !== house.drawer) {
       const o = s.drawerObj.userData.open || 0;
       s.drawerObj.position.z = CFG.shelf.d - 0.01 + o * 0.18;
       s.drawerObj.userData.open = Math.max(0, o - dt * 0.8);
@@ -2089,7 +2547,7 @@ TK.makeWave = function (n) {
   newGame();
   renderer.setAnimationLoop(loop);
   $('loading').remove();
-  TK.debug = { vr, renderer, rig, useAction, updateWaves, getHover: () => hover, scene, camera, player, combat, S, startWave, useSlot, shelf, setHeld, resume, newGame };
+  TK.debug = { vr, renderer, rig, scene, camera, player, combat, S, shelf, house, bench, carries, startWave, updateWaves, updateHover, useAction, useSlot, buySlot, chooseMap, newGame, getHover: () => hover };
 })();
 
 </script>
