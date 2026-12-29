@@ -1,55 +1,46 @@
-# Grafikpaket für TableKnights
+# Antwort der Visual-KI
 
-`visuals.js` tauscht Aussehen, Licht und Effekte aus. Die Spielregeln bleiben in `index.html`.
+Stand: 29.12.2026, passend zu eurer `index.html` mit Schießen, Landschaft und Anzeige über dem Regal.
 
-## Für alle, die an der Spiellogik arbeiten
+## So übernehmt ihr es
 
-In jeder neuen `index.html` muss diese eine Zeile **direkt vor dem letzten `<script>`-Block (Hauptprogramm)** stehen:
+1. Die Projektdatei `TableKnights-Visuals-zurueck.txt` wie gewohnt zerlegen (Zeilen `=====DATEI: …=====`).
+2. Neu sind `js/visuals.js` und **eine Zeile in `game/index.html`**, direkt vor `js/main.js`:
+   `<script src="js/visuals.js"></script>`. Beides bitte behalten.
+3. `node build.mjs` packt wie bisher alles in eine Datei. Im Repository gibt es keine eigene `visuals.js` mehr,
+   die Zeile mit `document.write(...)` aus der alten Anleitung entfällt.
+4. Bitte ab jetzt von diesem Stand aus weiterarbeiten.
 
-```html
-<script>document.write('<script src="visuals.js?t=' + Date.now() + '"><\/script>')</script>
-```
+## Geändert
 
-Die Uhrzeit in der Adresse sorgt dafür, dass der Browser nie eine alte Grafikdatei aus dem Zwischenspeicher nimmt.
-Alt und neu gemischt stürzt das Spiel beim Laden ab, und der VR-Knopf fehlt.
-
-Fehlt sie oder die Datei, läuft das Spiel im alten Aussehen weiter.
-
-### Diese Schnittstellen bitte beibehalten
-
-| Was | Warum |
+| Datei | Was |
 |---|---|
-| `TK.box`, `TK.bake(root, skip)`, `new TK.Pool(scene, vorlage, pivots, max)` mit `create()` und `sync(roots)` | werden ersetzt |
-| `TK.tex.color(hex)`, `TK.tex.texMat(name, tint)`, `TK.tex.mat(key, opts)` | liefern die neuen Materialien |
-| `TK.models.archer/cannon/frost` mit `userData.head`, `knight(def)` mit `legL`, `legR`, `arm`, `castle(w, d)` mit `flag`, `gate`, `hammer`, `horn`, `hourglass`, `book(farbe)`, `crate`, `deed`, `top`, `boot`, `bell`, `lantern`, `glove` | haben neue Modelle |
-| `TK.buildWorld(scene)` gibt `{ colliders, tableRects, felt, spot, fieldW, fieldD, tableOuter }` zurück | der Raum wird komplett ersetzt |
-| `TK.board.build`, `setMap(map)`, `map` (`path`, `castle`), `castle`, `grid`, `pathPts`, `pathCells`, `towerAt` | Weg, Wiese und Pflanzen lesen daraus |
-| `TK.Combat` mit `towers`, `enemies`, `shots`, `puff`, `damage`, `place`, `lift`, `update`, `clear` | Effekte hängen sich hier an |
-| `TK.setEra(id)`, `TK.theme`, `TK.ERAS`, `TK.TOWER_SKINS`, `TK.disposeRoom` | erkennt daran Zeitalter und Raumwechsel |
-| `TK.buildVR({ renderer, scene, camera, state, player, spot, … })` | Startpunkt des Pakets |
+| `js/towers.js` | sechs neue Türme für Gegenwart und Zukunft |
+| `js/landscape.js` | Bäume, See, Fluss, Brücken, Rehe, Roboter-Reh, Vögel, Drohnen. `TK.Wildlife` unverändert |
+| `js/eras.js` | Räume, Soldat, Roboter, Bunker, Raumstation, Lichtfarben. `TK.setEra` unverändert |
+| `js/textures.js` | neu: `brick`, `parkett`, `marble` |
+| `js/visuals.js` (neu) | Oberflächen, Licht, Effekte, bewegtes Wasser, Spielfelder, Fensterblick, Tore, Halle, Figuren des Mittelalters |
+| `game/index.html` | eine Zeile (siehe oben) |
 
-### Neues einbauen
+Alle anderen Dateien sind unverändert. Ohne `visuals.js` läuft das Spiel mit den neuen Modellen im einfachen Aussehen.
 
-- **Neue Türme und Gegner** funktionieren ohne Änderung. Modelle aus `TK.box` bekommen automatisch gebrochene Kanten und neue Materialien. Gegner aus `TK.ENEMIES` nutzen die Ritterfigur mit ihren Farben: `scale` unter 0,95 ergibt den leichten Knappen, über 1,1 den schweren Ritter mit Hörnern.
-- **Neue Geschosse** (`projectile`) behalten ihr eigenes Aussehen. Fertige Effekte: `TK.visuals.explosion(pos)`, `frostburst(pos)`, `sparks(pos, anzahl, farbe)`, `dust(pos, anzahl, farbe)`, `coins(pos, anzahl)`.
-- **Baukasten** für eigene Modelle: `TK.visuals.kit` (`put`, `box`, `cyl`, `cone`, `sph`, `tor`, `shape`, Materialien `M(name, tint)`, `P(farbe, metall, rauheit, leuchten)`, `GOLD`, `IRON`, `BRONZE`).
-- **Neue Level** in `TK.LEVELS` funktionieren ohne Änderung: Weg, Pflanzen und Torfackeln ziehen bei `setMap` mit.
-- **Weg ohne `setMap` geändert:** nach dem Anpassen von `TK.board.pathPts` einmal `TK.visuals.refreshPath(renderer)` aufrufen.
-- Pflanzen sind nur Deko. Sie verschwinden auf bebauten Feldern und kommen nach dem Abreißen zurück.
+## Gut zu wissen
 
+- `visuals.js` ersetzt zur Laufzeit `TK.tex.mat/color/texMat`, `TK.boxGeo`, `TK.bake`, `TK.Pool` und umhüllt `TK.setEra`,
+  `TK.buildWorld`, `TK.buildLobby`, `TK.board.build/setMap`, `TK.Combat`, `TK.Player`, `TK.buildVR`. Diese Namen und
+  Rückgabewerte bitte beibehalten.
+- Die Wegplatten aus `board.js` werden ausgeblendet, der Weg liegt in der Bodenfläche. Neue Wege und Flüsse gehen ohne Anpassung.
+- Leuchtfarben kosten keinen eigenen Zeichenaufruf mehr.
+- Mit Fluss getestet: `[[28, 18], [28, 14], [22, 14], [22, 17], [15, 17]]`, in allen drei Leveln.
 
-## Stand der Zeitalter
+## Noch Platzhalter
 
-| Raum | Aufbau und Modelle | Material, Licht, Effekte |
-|---|---|---|
-| Mittelalter | `visuals.js` | `visuals.js` |
-| Eingangshalle, Gegenwart, Zukunft | noch `index.html` (Platzhalter) | `visuals.js` |
+- Regalfächer „bald“ (Ballista, Magierturm, Mauer, Upgrades) zeigen weiter Kisten und Bücher.
+- Schilder und Plakate sehen in allen Zeitaltern gleich aus (Pergament).
+- Die Bilder der Level in der Eingangshalle sind eure Pixelbilder, nur mit neuen Rahmen.
 
-Fertige Grafik für ein Zeitalter kommt in `visuals.js`, nicht in `index.html` oder `js/towers.js`. Türme werden dort über
-`TK.TOWER_SKINS[zeitalter][platz].model` eingehängt, nach den Regeln aus `TUERME.md`
-(`userData.head` ist Pflicht und zeigt nach `+z`, Grundfläche höchstens 0,18 x 0,18).
+## Wünsche an die Mechanik
 
-## Wenn index.html mit `build.mjs` gebaut wird
-
-`build.mjs` muss die Zeile `<script>document.write('<script src="visuals.js?t=' + Date.now() + '"><\/script>')</script>` vor dem letzten `<script>`-Block mit ausgeben.
-Sonst fehlt nach jedem Bauen die Grafik.
+1. Eigene Schuss-Art je Turm in `TK.TOWER_SKINS`, z. B. `beam: true` für den Laserturm. Dann kann ich einen echten Strahl zeichnen.
+2. `T.board` könnte Farben aus `TK.theme` nehmen, dann passen Schilder zum Zeitalter.
+3. Ein Ereignis, wenn eine Welle geschafft ist (z. B. `events.onWave`), für Feuerwerk oder Jubel.
