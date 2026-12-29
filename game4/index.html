@@ -212,20 +212,89 @@ TK.ENEMIES = {
   heavy:  { name: 'Schwerer Ritter', hp: 18, speed: 0.17, reward: 14, dmg: 3, armor: 0x5b6169, cloth: 0x3d2a52, scale: 1.2 },
 };
 
+// Weitere Gegner. armor im Namen "block": so viel Schaden fängt jeder Treffer ab (mindestens 35 % kommen durch),
+// heal: heilt Gegner in der Nähe um diesen Anteil pro Sekunde
+Object.assign(TK.ENEMIES, {
+  shield: { name: 'Schildträger', hp: 11, speed: 0.22, reward: 10, dmg: 2, block: 1.6, armor: 0x7d8a99, cloth: 0x2a5b96, scale: 1.08 },
+  swarm:  { name: 'Bauer',        hp: 1.6, speed: 0.36, reward: 2, dmg: 1, armor: 0xa08860, cloth: 0x6b7a3a, scale: 0.72 },
+  healer: { name: 'Priester',     hp: 9,  speed: 0.24, reward: 12, dmg: 1, heal: 0.05, armor: 0xf0e8d0, cloth: 0x3fae6a, scale: 0.93 },
+  boss:   { name: 'Schwarzer König', hp: 95, speed: 0.13, reward: 90, dmg: 8, block: 1, boss: true, armor: 0x2a2a30, cloth: 0xd9a520, scale: 1.75 },
+});
+TK.FOES = {                                        // Namen je Zeitalter
+  mittelalter: { knight: 'Ritter', scout: 'Knappe', heavy: 'Schwerer Ritter', shield: 'Schildträger', swarm: 'Bauer', healer: 'Priester', boss: 'Schwarzer König' },
+  gegenwart: { knight: 'Soldat', scout: 'Läufer', heavy: 'Grenadier', shield: 'Panzersoldat', swarm: 'Rekrut', healer: 'Sanitäter', boss: 'General' },
+  zukunft: { knight: 'Roboter', scout: 'Späher', heavy: 'Kampfroboter', shield: 'Schildbot', swarm: 'Minibot', healer: 'Reparaturbot', boss: 'Titan' },
+};
+
 // Wellen-Generator: liefert die Liste der Gegner einer Welle
 TK.makeWave = function (n, diff) {
-  const list = [];
-  const count = 5 + Math.round(n * 0.7);
-  const hpMul = diff.hp * TK.hpCurve(n);
+  const list = [], count = 5 + Math.round(n * 0.7), hpMul = diff.hp * TK.hpCurve(n);
+  const add = (type, delay) => list.push({ type, hpMul, delay: Math.max(0.22, delay - n * 0.01) });
   for (let i = 0; i < count; i++) {
-    let type = 'knight';
-    if (n >= 2 && i % 4 === 3) type = 'scout';
-    if (n >= 3 && i % 6 === 5) type = 'heavy';
-    list.push({ type, hpMul, delay: Math.max(0.55, (type === 'scout' ? 0.6 : 1.1) - n * 0.01) });
+    if (n % 10 === 0 && i === (count >> 1)) add('boss', 2.2);
+    if (n >= 12 && i % 9 === 6) add('healer', 0.9);
+    else if (n >= 7 && i % 7 === 4) for (let k = 0; k < 4; k++) add('swarm', 0.42);
+    else if (n >= 5 && i % 5 === 2) add('shield', 1.1);
+    else if (n >= 3 && i % 6 === 5) add('heavy', 1.3);
+    else if (n >= 2 && i % 4 === 3) add('scout', 0.7);
+    else add('knight', 1.1);
   }
+  if (n === TK.WAVES) add('boss', 1);
   return list;
 };
-TK.hpCurve = n => 1 + (n - 1) * 0.18 + (n - 1) * (n - 1) * 0.0015;
+TK.hpCurve = n => 1 + (n - 1) * 0.2 + (n - 1) * (n - 1) * 0.012 + Math.pow(Math.max(0, n - 10), 2) * 0.016;   // Lebenspunkte je Welle, auf Aufwertungen abgestimmt
+// Vorschau: "6 Ritter, 2 Knappe, 1 Schwarzer König"
+TK.wavePreview = function (n, diff, era) {
+  const c = {}; for (const e of TK.makeWave(n, diff)) c[e.type] = (c[e.type] || 0) + 1;
+  return ['boss', 'heavy', 'shield', 'healer', 'knight', 'scout', 'swarm'].filter(t => c[t]).map(t => (t === 'boss' ? 'BOSS: ' : c[t] + ' ') + TK.FOES[era][t]).join(', ');
+};
+
+// ---------------------------------------------------------------------
+//  Aufwerten. Stufe 1 bis 3, danach eine von zwei Spezialisierungen.
+//  Kosten = Anteil am Kaufpreis. mod verändert die Werte eines Turms.
+// ---------------------------------------------------------------------
+TK.UPGRADE = { cost: [0.8, 1.3, 2.2], dmg: 1.45, rate: 1.1, range: 1.07 };
+TK.MASTERY = {
+  archer: [{ name: 'Salve', desc: 'trifft 3 Ziele auf einmal', mod: d => { d.multi = 3; } },
+           { name: 'Scharfschütze', desc: 'jeder 3. Schuss dreifach', mod: d => { d.crit = 0.34; d.range *= 1.25; } }],
+  cannon: [{ name: 'Große Ladung', desc: 'Explosion viel größer', mod: d => { d.splash *= 1.5; d.dmg *= 1.35; } },
+           { name: 'Schockladung', desc: 'betäubt Gegner kurz', mod: d => { d.stun = 0.45; d.dmg *= 1.25; } }],
+  frost:  [{ name: 'Kältefeld', desc: 'bremst eine ganze Gruppe', mod: d => { d.slowSplash = 0.24; } },
+           { name: 'Tiefkühlung', desc: 'Gebremste nehmen +30 % Schaden', mod: d => { d.frail = 1.3; d.slow *= 0.8; d.slowTime *= 1.3; } }],
+  siege:  [{ name: 'Schnelllader', desc: '+65 % Schussrate', mod: d => { d.rate *= 1.65; } },
+           { name: 'Schwere Geschosse', desc: '+75 % Schaden', mod: d => { d.dmg *= 1.75; } }],
+  arcane: [{ name: 'Überladung', desc: '+65 % Schaden', mod: d => { d.dmg *= 1.65; } },
+           { name: 'Weitsicht', desc: '+35 % Reichweite, schneller', mod: d => { d.range *= 1.35; d.rate *= 1.35; } }],
+  flyer:  [{ name: 'Verstärkung', desc: 'mehr Flieger', mod: d => { d.air.n = d.air.n > 1 ? d.air.n + 3 : 2; } },
+           { name: 'Raserei', desc: '+65 % Schaden', mod: d => { d.dmg *= 1.65; if (d.air.rocket) d.air.rocket.dmg *= 1.65; } }],
+};
+// Werte eines Turms mit Stufe (1 bis 3) und Spezialisierung (0, 1 oder null)
+TK.towerStats = function (type, lvl = 1, mast = null) {
+  const b = TK.TOWERS[type], d = { ...b }, U = TK.UPGRADE, k = lvl - 1;
+  if (b.air) { d.air = { ...b.air }; if (b.air.rocket) d.air.rocket = { ...b.air.rocket, dmg: b.air.rocket.dmg * Math.pow(U.dmg, k) }; }
+  d.dmg *= Math.pow(U.dmg, k); d.rate *= Math.pow(U.rate, k); if (d.range < 9) d.range *= Math.pow(U.range, k);
+  if (d.slow) { d.slow *= Math.pow(0.88, k); d.slowTime *= 1 + 0.2 * k; }
+  if (mast != null) TK.MASTERY[type][mast].mod(d);
+  return d;
+};
+TK.upCost = t => t.mast != null ? null : Math.round(TK.TOWERS[t.type].cost * TK.UPGRADE.cost[t.lvl - 1] / 5) * 5;
+TK.AIMS = ['Erster', 'Letzter', 'Stärkster', 'Nächster'];
+
+// Ausbau der Basis (Burg, Stützpunkt, Station)
+TK.BASE = {
+  craft: 450,                                      // eigener Flieger zum Einsteigen
+  treasury: [120, 220, 360], treasuryGain: 0.12,   // je Stufe +12 % Gold
+  strike: 260, strikeTime: 55,                     // Notschlag: Ladezeit in Sekunden
+  repair: n => 50 + n * 25, repairHp: 4,           // n = schon gekaufte Reparaturen
+  interest: 0.05, interestMax: 40,                 // Zinsen am Wellenende
+  autoPause: 7,                                    // Automatik: Sekunden bis zur nächsten Welle
+};
+// Der eigene Flieger. Bewusst schwächer als ausgebaute Türme. grow = mehr Schaden pro Welle
+TK.CRAFT = {
+  mittelalter: { name: 'Drache',     speed: 0.85, turn: 1.5, grow: 0.045, gun: { kind: 'fireball', rate: 1.7, dmg: 2.6, splash: 0.13, color: 0xff8a2a, sfx: 'fireball' } },
+  gegenwart:   { name: 'Helikopter', speed: 0.80, turn: 1.4, grow: 0.045, gun: { kind: 'gun', rate: 8, dmg: 0.75, color: 0xffd070, sfx: 'heligun' } },
+  zukunft:     { name: 'Laserjet',   speed: 1.15, turn: 1.6, grow: 0.045, gun: { kind: 'laser', rate: 5, dmg: 1.2, color: 0x4fe0ff, sfx: 'dronezap' } },
+};
 
 </script>
 <script>
@@ -566,18 +635,20 @@ TK.disposeRoom = function (root) {
     turn:     { name: 'Drehtempo', model: 'hourglass', values: [['langsam', 0.6], ['mittel', 1], ['schnell', 1.5]], std: 1 },
     move:     { name: 'Lauftempo', model: 'boot', values: [['langsam', 0.6], ['mittel', 1], ['schnell', 1.4]], std: 1 },
     buzz:     { name: 'Vibration', model: 'bell', values: [['an', 1], ['aus', 0]], std: 0 },
-    pose:     { name: 'Spielen im', model: 'stool', values: [['Stehen', 0], ['Sitzen', 0.45]], std: 0 },
+    // Stehen = Augen immer auf Stehhöhe, auch wenn man sitzt. Gilt bei jedem Start neu
+    pose:     { name: 'Augenhöhe', model: 'stool', values: [['Stehen', 1], ['wie echt', 0]], std: 0 },
     sound:    { name: 'Ton', model: 'horn', values: [['laut', 1], ['leise', 0.35], ['aus', 0]], std: 0 },
     shadow:   { name: 'Schatten', model: 'lantern', values: [['an', 1], ['aus', 0]], std: 0 },
     palm:     { name: 'Geldtafel', model: 'glove', values: [['linke Hand', 0], ['rechte Hand', 1]], std: 0 },
   };
+  delete data.set.pose; delete data.height;       // jeder Start beginnt im Stehen
   const idx = k => { const i = data.set[k]; return DEF[k].values[i] ? i : DEF[k].std; };
   TK.settings = {
     DEF,
     label: k => DEF[k].values[idx(k)][0],
     factor: k => DEF[k].values[idx(k)][1],
     next(k) { data.set[k] = (idx(k) + 1) % DEF[k].values.length; save(); },
-    // Höhe in VR, mit dem rechten Stick verstellt (Meter über dem Boden)
+    // Höhe in VR, mit dem rechten Stick verstellt (gilt bis zum Neuladen der Seite)
     get height() { return data.height || 0; },
     set height(v) { data.height = Math.max(-0.7, Math.min(1.4, v)); },
     save,
@@ -655,6 +726,16 @@ TK.disposeRoom = function (root) {
     launch:  make(0.80, 0.50, noise('bp', 500, 2300, 0.16, 0.07, 0.20, 1.5, 1.5), noise('lp', 300, 700, 0.2, 0.03, 0.16, 0.8), tone('sin', 120, 420, 0.25, 0.02, 0.16, 0.5)),
     place:   make(0.85, 0.80, boomL(82, 0.13, 1), noise('bp', 1300, 380, 0.03, 0.001, 0.05, 1.1), noise('lp', 900, 300, 0.12, 0.02, 0.18, 0.45, 0.8, 0.03), ...[0.10, 0.16, 0.21, 0.29].map((t, i) => noise('bp', 1500 + i * 500, 900, 0.02, 0.0008, 0.012, 0.32, 1.6, t))),
 
+    menu:    make(0.30, 0.34, notes([523, 784], 0.05, 0.07, 1), noise('bp', 1600, 2600, 0.05, 0.01, 0.04, 0.5)),
+    upgrade: make(0.95, 0.52, ...[0, 0.13].map(t => metal([1250, 1890, 2960, 4300], 0.09, 0.9, t)), notes([523, 659, 784, 1047], 0.06, 0.20, 0.7, 'tri', 0.26), bell(2093, 0.4, 0.25, 0.46)),
+    master:  make(1.60, 0.56, notes([392, 523, 659, 784, 1047, 1319], 0.08, 0.35, 0.8), bell(1568, 0.7, 0.3, 0.45), bell(2349, 0.7, 0.25, 0.55), boomL(70, 0.25, 0.7, 0.42)),
+    heal:    make(0.60, 0.18, notes([880, 1109, 1319], 0.07, 0.14, 1, 'sin')),
+    boss:    make(2.40, 0.72, horn(73.4, 0, 0.9, 1, 4), horn(77.8, 0.95, 1.1, 1, 4), boomL(42, 0.5, 1), boomL(42, 0.6, 1, 0.95), noise('lp', 260, 120, 0.5, 0.1, 0.9, 0.6)),
+    interest: make(0.40, 0.26, metal([2637, 3950, 6270], 0.09, 0.8), metal([3520, 5270], 0.10, 0.7, 0.08)),
+    fireball: make(0.60, 0.42, noise('bp', 900, 350, 0.10, 0.006, 0.14, 1.3, 0.9), noise('lp', 500, 200, 0.1, 0.004, 0.14, 0.9), tone('sin', 170, 70, 0.08, 0.002, 0.10, 0.6)),
+    jetstart: make(1.80, 0.44, noise('bp', 300, 2400, 0.6, 0.5, 0.45, 1.2, 1.2), tone('saw', 110, 520, 0.6, 0.4, 0.5, 0.22), tone('sin', 60, 90, 0.5, 0.2, 0.7, 0.7)),
+    eject:   make(0.80, 0.42, noise('bp', 2400, 500, 0.2, 0.02, 0.22, 1.2, 1.1), notes([784, 587, 392], 0.08, 0.12, 0.6)),
+
     // Wellen und Spielverlauf
     wave_mittelalter: make(2.10, 0.62, horn(146.8, 0, 0.42, 1), horn(220, 0.50, 0.95, 1), horn(110, 0.50, 0.95, 0.6, 3), boomL(62, 0.22, 0.7), boomL(62, 0.3, 0.8, 0.50)),
     wave_gegenwart:   make(2.10, 0.42, () => { const a = osc('saw'), b = osc('saw'), F = filt('lp', 1.2); return t => { const f = 300 + 330 * Math.min(1, Math.sin(Math.min(1, t / 1.7) * Math.PI) * 1.15); return F(a(f) + b(f * 1.006), 1700) * hold(t, 0.08, 1.6, 0.18) * 0.5; }; }, boomL(60, 0.2, 0.6)),
@@ -721,6 +802,7 @@ TK.disposeRoom = function (root) {
     amb_zukunft:     loop(8, 0.09, drone([55, 82.5, 110.3, 164.8, 220.5], 0.9), wind(520, 0.25), () => { const o = osc(); return t => { const k = t % 4; return k < 0.5 ? o(k < 0.1 ? 1320 : 990) * Math.exp(-(k % 0.1) / 0.03) * 0.05 : 0; }; }),
     wings:     loop(1.94, 0.30, () => { const F = filt('bp', 0.9), L = filt('lp'); return t => { const k = (t * 6.5 / PI2) % 1, e = Math.pow(Math.max(0, Math.sin(k * Math.PI)), 3); return (F(rnd() * 2 - 1, 280 + 520 * e) + L(rnd() * 2 - 1, 160) * 0.8) * e; }; }),
     rotor:     loop(2, 0.30, () => { const F = filt('lp', 1.1), G = filt('bp', 1.2), O = osc('saw'); return t => { const c = (t * 13) % 1; return F(rnd() * 2 - 1, 620) * Math.exp(-c * 6) * 1.6 + G(O(110), 480) * 0.10; }; }),
+    jethum:    loop(3, 0.26, () => { const F = filt('bp', 0.8), L = filt('lp'), o = osc('saw'); return t => F(rnd() * 2 - 1, 900) * 0.7 + L(rnd() * 2 - 1, 220) * 0.9 + o(174) * 0.05; }),
     dronehum:  loop(2, 0.14, () => { const O = [osc('saw'), osc('saw'), osc('saw')], F = filt('bp', 1.3); return t => F(O[0](331) + O[1](344) + O[2](357.5), 1150 + 160 * Math.sin(t * PI2)) * (0.85 + 0.15 * Math.sin(t * PI2 * 4)); }),
   };
   // gelegentliche Geräusche des Raums: [Name, frühestens, spätestens in Sekunden]
@@ -1288,6 +1370,13 @@ TK.disposeRoom = function (root) {
     g.userData = { fanA, fanB }; g.traverse(o => { o.castShadow = true; }); return g;
   }
 
+  function laserjet() {                            // eigener Flieger der Zukunft, schaut nach +z
+    const g = new THREE.Group(), w = TM('white'), d = C(0x2c3344), m = C(0x56607a), l = glow('cyan', 0x4fe0ff, 0x1a90b8), rd = glow('rot', 0xff5a6e, 0xd02040);
+    B(g, 0.044, 0.03, 0.12, 0, -0.012, -0.01, w, 9); B(g, 0.034, 0.024, 0.06, 0, -0.01, 0.075, w, 9); B(g, 0.02, 0.016, 0.05, 0, -0.007, 0.122, d); B(g, 0.026, 0.018, 0.05, 0, 0.015, 0.034, l); B(g, 0.03, 0.006, 0.02, 0, 0.018, 0.004, d);
+    for (const x of [-1, 1]) { R(g, 0.13, 0.007, 0.07, x * 0.072, -0.006, -0.022, w, 0, x * 0.38, x * 0.05, 9); R(g, 0.13, 0.008, 0.005, x * 0.066, -0.0065, 0.014, l, 0, x * 0.38, x * 0.05); B(g, 0.013, 0.013, 0.07, x * 0.108, -0.012, -0.03, d); B(g, 0.006, 0.006, 0.05, x * 0.108, -0.009, 0.024, m); B(g, 0.008, 0.008, 0.004, x * 0.108, -0.01, 0.05, rd); B(g, 0.022, 0.024, 0.05, x * 0.026, -0.01, -0.082, d); B(g, 0.016, 0.018, 0.006, x * 0.026, -0.007, -0.109, l); R(g, 0.006, 0.05, 0.036, x * 0.03, 0.012, -0.072, w, -0.35, 0, x * -0.3, 9); }
+    g.userData = {}; g.traverse(o => { o.castShadow = true; }); return g;
+  }
+
   // ================= GROSSE TÜRME: MITTELALTER =================
   // Einfache Fassung aus Quadern. visuals.js ersetzt sie durch die runden Modelle der anderen Ritter-Türme.
   Object.assign(mittelalter, {
@@ -1315,6 +1404,8 @@ TK.disposeRoom = function (root) {
       siege:  { name: 'Ballista', desc: 'Riesiger Bolzen, durchschlägt mehrere Ritter hintereinander.', model: mittelalter.siege, sfx: 'ballista', hit: 'arrowhit', muzzle: 0.13, shot: 0x6b4a2b },
       arcane: { name: 'Magierturm', desc: 'Blitze springen von Ritter zu Ritter.', model: mittelalter.arcane, sfx: 'magic', hit: 'zaphit', muzzle: 0.29, shot: 0xb070ff, glow: true },
       flyer:  { name: 'Drachenturm', desc: 'Ein Drache kreist über dem Tisch und speit Feuer.', model: mittelalter.flyer, sfx: 'roar', hit: 'boomsmall', muzzle: 0.2, shot: 0xff8a2a, glow: true, unit: dragon, pivots: ['wingL', 'wingR', 'tail', 'head', 'jaw'] },
+      // craft = eigener Flieger (pilot.js): perch = Parkplatz an der Burg in Modellmaßen, size = Größe
+      craft:  { kind: 'dragon', unit: dragon, pivots: ['wingL', 'wingR', 'tail', 'head', 'jaw'], perch: [-0.02, 0.09, 0.36], yaw: -1.2, size: 1.15 },
     },
     gegenwart: {
       archer: { name: 'MG-Turm', desc: 'Schießt schnell, gut gegen einzelne Soldaten.', model: gegenwart.archer, sfx: 'mg', hit: 'arrowhit', muzzle: 0.24, shot: 0xffd070, glow: true },
@@ -1323,6 +1414,7 @@ TK.disposeRoom = function (root) {
       siege:  { name: 'Mörser', desc: 'Sehr weiter Steilschuss mit großer Explosion, aber blind direkt vor sich.', model: gegenwart.siege, sfx: 'mortar', hit: 'boom', muzzle: 0.17, shot: 0x4b5638 },
       arcane: { name: 'Railgun', desc: 'Durchschlägt alles auf einer langen Linie.', model: gegenwart.arcane, sfx: 'rail', hit: 'zaphit', muzzle: 0.18, shot: 0x6ac0ff, glow: true },
       flyer:  { name: 'Helikopterstation', desc: 'Ein Kampfhubschrauber jagt Soldaten auf dem ganzen Tisch.', model: gegenwart.flyer, sfx: 'rotorstart', hit: 'boomsmall', muzzle: 0.2, shot: 0xffd070, glow: true, unit: helicopter, pivots: ['rotor', 'tail'] },
+      craft:  { kind: 'heli', unit: helicopter, pivots: ['rotor', 'tail'], perch: [0.1, 0.095, 0.4955], yaw: -1.2, size: 1.1 },
     },
     zukunft: {
       archer: { name: 'Laserturm', desc: 'Schnelle Laserblitze, gut gegen einzelne Roboter.', model: zukunft.archer, sfx: 'laser', hit: 'zaphit', muzzle: 0.225, shot: 0xff5a6e, glow: true },
@@ -1331,6 +1423,7 @@ TK.disposeRoom = function (root) {
       siege:  { name: 'Lasermörser', desc: 'Markiert ein fernes Ziel, dann schlägt ein Strahl von oben ein. Blind direkt vor sich.', model: zukunft.siege, sfx: 'lasermortar', hit: 'strike', muzzle: 0.21, shot: 0xffa03a, glow: true },
       arcane: { name: 'Plasma-Raketenwerfer', desc: 'Salven aus drei lenkenden Plasmaraketen.', model: zukunft.arcane, sfx: 'plasmarocket', hit: 'plasmahit', muzzle: 0.21, shot: 0xff5ad0, glow: true },
       flyer:  { name: 'Drohnenschwarm', desc: 'Vier Kampfdrohnen verfolgen Roboter auf dem ganzen Tisch.', model: zukunft.flyer, sfx: 'dronestart', hit: 'zaphit', muzzle: 0.2, shot: 0x5affa0, glow: true, unit: combatDrone, pivots: ['fanA', 'fanB'] },
+      craft:  { kind: 'jet', unit: laserjet, pivots: [], perch: [0.12, 0.09, 0.4855], yaw: -1.2, size: 1.05 },
     },
   };
 })();
@@ -1472,6 +1565,12 @@ TK.disposeRoom = function (root) {
   TK.HALL = { tex: { wallPine: 'stone', floorWood: 'marble' }, bg: 0x1c1a20,
     light: { sky: 0xfff4e6, ground: 0x4a4650, hemi: 1.1, window: 0xffe2b8, glow: 0xfff3c4, lamp: 0xffe7c0 } };
 
+  const FOE_COLORS = {
+    shield: { mittelalter: [0x7d8a99, 0x2a5b96], gegenwart: [0x4a5a78, 0x2f3c52], zukunft: [0x6a8ae0, 0x5ab8ff] },
+    swarm:  { mittelalter: [0xa08860, 0x6b7a3a], gegenwart: [0x9a8a60, 0x7a6a44], zukunft: [0xd0b060, 0xffd040] },
+    healer: { mittelalter: [0xf0e8d0, 0x3fae6a], gegenwart: [0xe8e8e8, 0xc03030], zukunft: [0xe8fff0, 0x5affa0] },
+    boss:   { mittelalter: [0x2a2a30, 0xd9a520], gegenwart: [0x5a1a1a, 0x2a1414], zukunft: [0x3a2030, 0xff3040] },
+  };
   TK.setEra = function (id) {
     const e = TK.theme = id ? TK.ERAS[id] : TK.HALL;
     if (!id) return;
@@ -1483,6 +1582,7 @@ TK.disposeRoom = function (root) {
       TK.models[k] = s.model;
     }
     ['knight', 'scout', 'heavy'].forEach((k, i) => { [TK.ENEMIES[k].armor, TK.ENEMIES[k].cloth] = e.colors[i]; });
+    Object.keys(FOE_COLORS).forEach(k => { [TK.ENEMIES[k].armor, TK.ENEMIES[k].cloth] = FOE_COLORS[k][id]; }); for (const k in TK.ENEMIES) TK.ENEMIES[k].name = TK.FOES[id][k];
   };
 
   // ---------- Gegner: legL, legR und arm bewegen sich beim Laufen ----------
@@ -1542,9 +1642,8 @@ TK.disposeRoom = function (root) {
     // Kontrollturm mit Glaskanzel, Mast und drehendem Radar
     const tx = 0.08, tz = -0.1; B(g, 0.12, 0.23, 0.12, tx, 0.18, tz, s, 5); for (const q of [-1, 1]) B(g, 0.125, 0.23, 0.014, tx, 0.18, tz + q * 0.05, s2, 6); B(g, 0.19, 0.016, 0.19, tx, 0.41, tz, k); B(g, 0.165, 0.055, 0.165, tx, 0.426, tz, win); for (const a of [-1, 1]) for (const b of [-1, 1]) B(g, 0.012, 0.055, 0.012, tx + a * 0.08, 0.426, tz + b * 0.08, k); for (const q of [-1, 1]) { B(g, 0.006, 0.055, 0.168, tx + q * 0.03, 0.426, tz, k); B(g, 0.168, 0.055, 0.006, tx, 0.426, tz + q * 0.03, k); } B(g, 0.19, 0.02, 0.19, tx, 0.481, tz, s2, 6);
     B(g, 0.02, 0.07, 0.02, tx, 0.5, tz, k); B(g, 0.004, 0.16, 0.004, tx + 0.07, 0.5, tz - 0.07, gy); B(g, 0.011, 0.011, 0.011, tx + 0.07, 0.655, tz - 0.07, red);
-    // Hubschrauberplatz mit Hubschrauber
+    // Hubschrauberplatz (der gekaufte Helikopter landet hier, siehe pilot.js)
     const hz = d / 2 - 0.19, hx = 0.1; for (const a of [0, 0.785]) { R(g, 0.23, 0.012, 0.23, hx, 0.02, hz, C(0x3a3f46), 0, a); R(g, 0.19, 0.0135, 0.19, hx, 0.02, hz, C(0xe8e3d0), 0, a); R(g, 0.176, 0.015, 0.176, hx, 0.02, hz, C(0x3a3f46), 0, a); }
-    { const h = at(g, hx, 0.036, hz, -0.7), o = TM('camo'); B(h, 0.05, 0.045, 0.09, 0, 0.016, 0.01, o, 8); B(h, 0.044, 0.03, 0.03, 0, 0.022, 0.062, lit('glas', 0x9fd8f0, 0x2a5a70)); B(h, 0.016, 0.018, 0.1, 0, 0.034, -0.075, o, 8); B(h, 0.006, 0.045, 0.024, 0, 0.034, -0.125, o, 8); for (const q of [-1, 1]) { B(h, 0.006, 0.005, 0.1, q * 0.026, 0, 0.008, k); for (const z of [-0.02, 0.03]) B(h, 0.004, 0.016, 0.004, q * 0.024, 0.004, z, k); } B(h, 0.014, 0.012, 0.014, 0, 0.061, 0, k); R(h, 0.24, 0.003, 0.012, 0, 0.072, 0, k, 0, 0.5); R(h, 0.012, 0.003, 0.24, 0, 0.072, 0, k, 0, 0.5); }
     // Fuhrpark: Lastwagen und Panzer, Kistenstapel, Sandsäcke
     { const t = at(g, 0.2, 0.02, -d / 2 + 0.17, 0.35), o = TM('camo'); B(t, 0.06, 0.04, 0.045, 0, 0.014, 0.075, o, 8); B(t, 0.056, 0.022, 0.03, 0, 0.05, 0.07, lit('glas', 0x9fd8f0, 0x2a5a70)); B(t, 0.06, 0.012, 0.03, 0, 0.066, 0.068, o, 8); B(t, 0.068, 0.062, 0.115, 0, 0.022, -0.012, C(0x6b7248)); B(t, 0.05, 0.012, 0.17, 0, 0.012, 0.02, k); for (const q of [-1, 1]) for (const z of [-0.05, -0.015, 0.075]) B(t, 0.014, 0.026, 0.026, q * 0.03, 0, z, k); }
     { const t = at(g, 0.02, 0.02, -d / 2 + 0.15, 1.2), o = TM('camo'); B(t, 0.07, 0.026, 0.12, 0, 0.018, 0, o, 8); for (const q of [-1, 1]) B(t, 0.02, 0.028, 0.128, q * 0.038, 0, 0, k); B(t, 0.05, 0.024, 0.056, 0, 0.044, -0.006, o, 8); B(t, 0.01, 0.01, 0.08, 0, 0.052, 0.058, k); }
@@ -1565,9 +1664,8 @@ TK.disposeRoom = function (root) {
     B(g, 0.14, 0.012, 0.13, -w / 2 + 0.08, 0.012, 0, k); for (const q of [-1, 1]) { B(g, 0.15, 0.015, 0.006, -w / 2 + 0.085, 0.014, q * 0.062, cy); B(g, 0.05, 0.13, 0.03, cx - 0.235, 0.02, q * 0.08, s, 6); B(g, 0.006, 0.1, 0.012, cx - 0.262, 0.03, q * 0.08, pk); B(g, 0.036, 0.15, 0.036, -w / 2 + 0.03, 0.02, q * 0.09, s, 6); B(g, 0.02, 0.02, 0.02, -w / 2 + 0.03, 0.17, q * 0.09, cy); } B(g, 0.05, 0.024, 0.19, cx - 0.235, 0.15, 0, k); B(g, 0.02, 0.1, 0.12, cx - 0.222, 0.02, 0, cy); B(g, 0.022, 0.1, 0.006, cx - 0.223, 0.02, 0, k);
     // vier Energietürme, durch Lichtbänder verbunden
     for (const x of [-1, 1]) for (const z of [-1, 1]) { const px = x * (w / 2 - 0.06), pz = z * (d / 2 - 0.06), l = z > 0 ? cy : pk; for (const a of [0, Math.PI / 4]) { R(g, 0.074, 0.03, 0.074, px, 0.02, pz, k, 0, a); R(g, 0.046, 0.17, 0.046, px, 0.05, pz, s, 0, a, 0, 6); R(g, 0.056, 0.01, 0.056, px, 0.11, pz, l, 0, a); R(g, 0.062, 0.02, 0.062, px, 0.22, pz, k, 0, a); R(g, 0.026, 0.06, 0.026, px, 0.24, pz, l, 0, a); } B(g, 0.05, 0.01, 0.05, px, 0.3, pz, k); B(g, 0.008, 0.05, 0.008, px, 0.31, pz, m); }
-    // Landeplatz mit Gleiter
+    // Landeplatz für den gekauften Laserjet, siehe pilot.js
     const lz = d / 2 - 0.2; for (const a of [0, Math.PI / 4]) { R(g, 0.19, 0.03, 0.19, 0.12, 0.02, lz, k, 0, a); R(g, 0.166, 0.006, 0.166, 0.12, 0.05, lz, cy, 0, a); R(g, 0.156, 0.008, 0.156, 0.12, 0.05, lz, m, 0, a); }
-    { const f = at(g, 0.12, 0.085, lz, 2.3); B(f, 0.034, 0.022, 0.13, 0, 0, 0, s, 8); B(f, 0.022, 0.014, 0.05, 0, 0.002, 0.08, s, 8); B(f, 0.02, 0.013, 0.036, 0, 0.02, 0.02, cy); for (const q of [-1, 1]) { R(f, 0.07, 0.006, 0.06, q * 0.044, 0.004, -0.02, s, 0, q * 0.35, q * 0.14, 8); B(f, 0.013, 0.015, 0.06, q * 0.076, 0.004, -0.034, k); B(f, 0.01, 0.01, 0.006, q * 0.076, 0.006, -0.066, rd); R(f, 0.005, 0.034, 0.03, q * 0.014, 0.016, -0.05, m, 0, 0, q * -0.3); } B(f, 0.02, 0.012, 0.006, 0, 0.004, -0.067, cy); }
     // Gewächskuppel, Tanks und Kisten auf der anderen Seite
     const gz = -d / 2 + 0.19; for (const a of [0, Math.PI / 4]) { R(g, 0.2, 0.022, 0.2, 0.11, 0.02, gz, s, 0, a, 0, 6); R(g, 0.17, 0.02, 0.17, 0.11, 0.04, gz, C(0x3a5a3a), 0, a); } for (let i = 0; i < 9; i++) { const a = i * 2.4, e = 0.02 + i * 0.006; R(g, 0.022, 0.03 + (i % 3) * 0.018, 0.022, 0.11 + Math.cos(a) * e, 0.055, gz + Math.sin(a) * e, C([0x4fd08a, 0x3aa870, 0x7ae0a0][i % 3]), 0, a); } for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4; for (const q of [-1, 1]) R(g, 0.007, 0.13, 0.007, 0.11 + Math.cos(a) * q * 0.062, 0.035, gz + Math.sin(a) * q * 0.062, m, Math.sin(a) * q * -0.95, 0, Math.cos(a) * q * 0.95); } B(g, 0.03, 0.012, 0.03, 0.11, 0.138, gz, pk);
     for (const z of [-0.05, 0.05]) for (const a of [0, Math.PI / 4]) { R(g, 0.05, 0.12, 0.05, w / 2 - 0.05, 0.02, z * 1.4, m, 0, a); R(g, 0.054, 0.01, 0.054, w / 2 - 0.05, 0.09, z * 1.4, pk, 0, a); }
@@ -1864,11 +1962,12 @@ TK.disposeRoom = function (root) {
       desc: 'Blase ins Horn: die nächste Welle Ritter marschiert los.' },
     { id: 'slot', kind: 'action', label: () => ['Turmplatz +1', TK.slotPrice()], model: () => TK.models.deed(), scale: 1.2,
       desc: 'Erlaubt einen Turm mehr auf dem Tisch.' },
-    { id: 'speed', kind: 'action', label: ['Tempo', 'x1 / x2'], model: () => TK.models.hourglass(), scale: 1.1,
+    { id: 'speed', kind: 'action', label: ['Tempo', 'x1 bis x3'], model: () => TK.models.hourglass(), scale: 1.1,
       desc: 'Spielgeschwindigkeit umschalten.' },
     { id: 'help',  kind: 'action', label: ['Anleitung'], model: () => TK.models.book(0x6b2a20), scale: 1.3,
       desc: 'Blättert die Anleitung auf dem großen Schild über dem Tisch um.' },
-    { id: 'lock4', kind: 'locked', label: ['Upgrades', 'bald'], model: () => TK.models.book(0x2e4f6b), scale: 1.3 },
+    { id: 'base', kind: 'action', label: ['Basis', 'ausbauen'], model: () => TK.models.hammer(), scale: 1.1,
+      desc: 'Eigener Flieger, Schatzkammer, Notschlag und mehr. Geht auch direkt an der Basis auf dem Tisch.' },
     { id: 'restart', kind: 'action', label: ['Neues', 'Spiel'], model: () => TK.models.book(0x3a3a40), scale: 1.3,
       desc: 'Alles zurücksetzen und von vorn beginnen.' },
     { id: 'drawer1', kind: 'settings', drawer: true, label: ['Einstellungen'], desc: 'Schublade auf oder zu.' },
@@ -2201,6 +2300,75 @@ TK.disposeRoom = function (root) {
 </script>
 <script>
 // =====================================================================
+//  Schwebendes Menü über einem Turm oder der Basis. Klappt mit Laser,
+//  Hand und Maus, weil jeder Knopf ein normales "ui"-Objekt ist.
+//  open(ort, höhe, inhalt): inhalt() liefert { title, lines, buttons }
+//  Knopf: { label, sub, tone, off, hint, use }
+// =====================================================================
+(function () {
+  const T = TK.tex, PX = 1000, W = 0.66;
+  const TONES = { gold: '#8a5a1e', green: '#3f7a3a', blue: '#335a8c', red: '#8f2f24', pink: '#8a3a7a', grey: '#5a5046' };
+
+  TK.Menu = function (scene) {
+    const M = this; M.hits = []; M.isOpen = false;
+    const g = new THREE.Group(); g.visible = false; scene.add(g);
+    const cv = document.createElement('canvas'); cv.width = PX; cv.height = 860; const c = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const H = W * cv.height / PX, face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: tex, fog: false, side: THREE.DoubleSide }));
+    face.renderOrder = 9; g.add(face);
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false }), at = new THREE.Vector3(), head = new THREE.Vector3();
+    const rects = [], toW = v => v / PX * W;
+    let model = null, data = null, key = '', hot = -1, t = 0;
+    // Trefferflächen: 0 = Hintergrund, 1 = schließen, ab 2 Knöpfe
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.006), hitMat); g.add(m); M.hits.push(m);
+      const b = () => i > 1 && data && data.buttons[i - 2];
+      m.userData.ui = {
+        hint: () => i === 1 ? 'Menü schließen' : b() ? (b().hint || b().label) : (data ? data.title : ''),
+        use: () => { if (i === 1) return M.close(); if (b()) { b().use(); refresh(true); } },
+        hover: on => { hot = on ? i : hot === i ? -1 : hot; draw(); },
+      };
+    }
+    function rect(i, x, y, w, h) { const m = M.hits[i]; rects[i] = [x, y, w, h]; m.visible = true; m.scale.set(toW(w), toW(h), 1); m.position.set(toW(x + w / 2 - PX / 2), toW(cv.height / 2 - y - h / 2), i ? 0.008 : -0.004); }
+    function fit(text, size, max, bold) { do { c.font = `${bold ? 700 : 400} ${size}px ${T.TEXT}`; size -= 2; } while (c.measureText(text).width > max && size > 16); }
+    function draw() {
+      if (!data) return;
+      T.board(c, PX, cv.height, '#2b1a0e', '#f2c94c', 12);
+      c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = '#f2c94c'; fit(data.title, 66, 780, true); c.fillText(data.title, 44, 70);
+      c.fillStyle = hot === 1 ? '#c04a3a' : '#5a3a22'; c.fillRect(890, 30, 78, 78); c.fillStyle = '#f7ead0'; c.textAlign = 'center'; c.font = `700 56px ${T.TEXT}`; c.fillText('×', 929, 70);
+      c.textAlign = 'left'; c.fillStyle = '#efe1bf'; data.lines.forEach((l, i) => { fit(l, 38, 915); c.fillText(l, 44, 148 + i * 48); });
+      data.buttons.forEach((b, i) => {
+        const [x, y, w, h] = rects[i + 2], on = hot === i + 2 && !b.off;
+        c.fillStyle = b.off ? '#4a4038' : TONES[b.tone || 'gold']; c.fillRect(x, y, w, h); c.strokeStyle = on ? '#fff1b0' : '#140b05'; c.lineWidth = on ? 10 : 5; c.strokeRect(x, y, w, h);
+        c.textAlign = 'center'; c.fillStyle = b.off ? '#a09484' : '#fff6e0'; fit(b.label, 44, w - 36, true); c.fillText(b.label, x + w / 2, y + (b.sub ? h * 0.36 : h / 2));
+        if (b.sub) { c.fillStyle = b.off ? '#8a7e70' : '#ffe2a0'; fit(b.sub, 34, w - 30); c.fillText(b.sub, x + w / 2, y + h * 0.73); }
+      });
+      tex.needsUpdate = true;
+    }
+    function refresh(force) {
+      if (!M.isOpen) return; data = model(); if (!data) return M.close();
+      const k = JSON.stringify([data.title, data.lines, data.buttons.map(b => [b.label, b.sub, b.off, b.tone])]); if (k === key && !force) return; key = k;
+      const n = data.buttons.length, top = 160 + data.lines.length * 48, rows = Math.ceil(n / 2), h = Math.min(150, (cv.height - top - 20) / rows - 16);
+      rect(0, 0, 0, PX, cv.height); rect(1, 890, 30, 78, 78); for (let i = 2; i < 10; i++) M.hits[i].visible = false;
+      data.buttons.forEach((b, i) => { const wide = i === n - 1 && n % 2; rect(i + 2, wide ? 40 : 40 + (i % 2) * 468, top + (i >> 1) * (h + 16), wide ? 920 : 452, h); });
+      draw();
+    }
+    M.open = function (pos, up, m) { at.copy(pos); at.y += up; model = m; M.isOpen = true; g.visible = true; key = ''; hot = -1; refresh(); if (TK.sound) TK.sound.play('menu'); };
+    M.close = function () { if (!M.isOpen) return; M.isOpen = false; g.visible = false; data = null; if (TK.sound) TK.sound.play('click'); };
+    M.refresh = refresh;
+    M.live = () => M.isOpen ? M.hits.filter(h => h.visible) : [];
+    M.update = function (dt, camera) {
+      if (!M.isOpen) return;
+      camera.getWorldPosition(head); g.position.copy(at); const d = Math.hypot(head.x - at.x, head.z - at.z), s = Math.max(0.75, Math.min(2.1, d / 1.55));
+      g.scale.setScalar(s); g.position.y = at.y + H * s / 2; g.lookAt(head); if (d > 5.5) return M.close();
+      if ((t -= dt) < 0) { t = 0.25; refresh(); }
+    };
+  };
+})();
+
+</script>
+<script>
+// =====================================================================
 //  Die Hütte als Menü: Ablage und Tablett am Tisch, Tür zur
 //  Eingangshalle, Steuerungs-Plakat, Anzeige über dem Regal, Einstellungsschublade.
 //  Alles Anwählbare ist ein "ui"-Objekt: { hint(), use(), hover(an) }.
@@ -2237,9 +2405,9 @@ TK.disposeRoom = function (root) {
           c.font = `30px ${T.TEXT}`; c.fillText(v, x, 180 + i * 78);
         });
       };
-      col(50, 'VR-Brille', [['Greiftaste halten (nah am Tisch)', 'Turm nehmen, zielen, loslassen'], ['Zeigefinger-Taste', 'mit dem Laser wählen und kaufen'], ['Linker Stick', 'laufen'],
-        ['Rechter Stick', 'drehen, hoch/runter = Höhe'], ['Linke Handfläche ansehen', 'zeigt Gold, Burg und Welle'], ['A  /  B', 'Welle starten  /  Tempo'], ['X', 'Pause'], ['Knöpfe am Tablett', 'anzielen oder mit der Hand drücken']]);
-      col(790, 'PC', [['W A S D', 'laufen'], ['Shift', 'rennen'], ['Maus', 'umschauen'], ['Linksklick oder E', 'kaufen, Turm nehmen, hinschießen'],
+      col(50, 'VR-Brille', [['Greiftaste halten (nah am Tisch)', 'Turm nehmen, zielen, loslassen'], ['Zeigefinger-Taste', 'kaufen, Turm oder Basis: Menü öffnen'], ['Linker Stick', 'laufen'],
+        ['Rechter Stick', 'drehen, hoch/runter = Höhe'], ['Linke Handfläche ansehen', 'zeigt Gold, Burg und Welle'], ['A  /  B', 'Welle starten  /  Tempo, im Flieger B: aussteigen'], ['X', 'Pause'], ['Knöpfe am Tablett', 'anzielen oder mit der Hand drücken']]);
+      col(790, 'PC', [['W A S D', 'laufen'], ['Shift', 'rennen'], ['Maus', 'umschauen'], ['Linksklick oder E', 'kaufen, Turm oder Basis: Menü'],
         ['Rechtsklick', 'Turm zurückstellen'], ['P', 'Pause'], ['Esc', 'Maus freigeben']]);
     }), 0, 0, 0.045);
     return g;
@@ -2366,13 +2534,13 @@ TK.disposeRoom = function (root) {
         : S.won ? [`${S.level.name} ${TK.DIFFS[S.diff].name} geschafft!`, [TK.DIFFS[S.diff + 1] ? `Du hast „${TK.DIFFS[S.diff + 1].name}“ freigeschaltet.` : 'Das war die schwerste Stufe. Stark!', 'Durch die Tür links vom Regal geht es zurück in die Halle.']]
         : S.over ? [`Die ${act.era().base} ist gefallen`, [`Die ${act.era().foes} haben sie in Welle ${S.wave} eingenommen.`, 'Drück am Tablett auf den roten Knopf für ein neues Spiel.']]
         : S.frozen ? ['Pause', ['Am Tablett geht es weiter.']]
-        : [`${S.level.name}: ${TK.DIFFS[S.diff].name}`, [S.active ? `Welle ${S.wave} von ${TK.WAVES} läuft` : `Welle ${S.next} von ${TK.WAVES} ist bereit`]];
+        : [`${S.level.name}: ${TK.DIFFS[S.diff].name}`, S.active ? [`Welle ${S.wave} von ${TK.WAVES} läuft`] : [`Welle ${S.next} von ${TK.WAVES} ist bereit`, 'Es kommen: ' + TK.wavePreview(S.next, TK.DIFFS[S.diff], S.level.era)]];
       c.fillStyle = '#f2c94c';
       let size = page != null ? 60 : 84;             // lange Überschriften verkleinern, bis sie passen
       do { c.font = `700 ${size}px ${page != null ? T.TEXT : T.PIXEL}`; size -= 2; } while (c.measureText(head).width > w - 80);
       c.fillText(head, w / 2, 110);
       c.fillStyle = '#efe1bf'; c.font = `44px ${T.TEXT}`;
-      lines.forEach((l, i) => c.fillText(l, w / 2, 196 + i * 56));
+      lines.forEach((l, i) => { let z = 44; do { c.font = `${z}px ${T.TEXT}`; z -= 2; } while (c.measureText(l).width > w - 60 && z > 18); c.fillText(l, w / 2, 196 + i * 56); });
     }, { key: () => [S.page, S.over, S.won, S.frozen, S.active, S.wave, S.next].join() }), 0, 3.91, 0.09);
 
     // ---------- Tür zurück zur Eingangshalle, links vom Regal ----------
@@ -2412,6 +2580,8 @@ TK.disposeRoom = function (root) {
     ['Türme', 'Kauf Türme am Regal. Sie landen auf der Ablage am Tisch.', 'Geh nah heran, nimm sie und ziel auf ein freies Feld.', 'Zwischen den Wellen kannst du sie auch umstellen.'],
     ['Turmarten', 'Oben links im Regal: schnell, gegen einzelne Gegner.', 'Oben in der Mitte: langsam, trifft mehrere auf einmal.', 'Oben rechts: bremst die Gegner ab.'],
     ['Große Türme', 'Mittlere Reihe links: sehr weite Schüsse gegen Gruppen.', 'Mitte: starke Spezialwaffe. Rechts: Flieger, die überall angreifen.', 'Je teurer, desto mehr Schaden auf einem einzigen Turmplatz.'],
+    ['Aufwerten', 'Ziel auf einen Turm und drück die Zeigefinger-Taste (PC: Klick).', 'Drei Stufen, danach wählst du eine von zwei Spezialisierungen.', 'Dort stellst du auch ein, auf wen der Turm zuerst schießt.'],
+    ['Basis', 'Ziel auf deine Basis und drück die Zeigefinger-Taste (PC: Klick).', 'Kauf dort deinen eigenen Flieger und steig für eine Welle ein.', 'Aussteigen geht jederzeit: B oder Y in VR, E am PC.'],
     ['Gold', 'Besiegte Gegner und geschaffte Wellen bringen Gold.', 'Es passt nur eine begrenzte Zahl Türme auf den Tisch.', 'Weitere Turmplätze kaufst du am Tablett oder am Regal.'],
   ];
 })();
@@ -2688,6 +2858,20 @@ TK.disposeRoom = function (root) {
   const snd = (n, p, v, r) => { if (TK.sound) TK.sound.play(n, p, v, r); };
   const angle = a => Math.atan2(Math.sin(a), Math.cos(a));
 
+  // Flügel, Rotoren und Schwanz bewegen. p = bewegliche Teile, u = Zustand { ph, burst, calm }
+  const X1 = new THREE.Vector3(1, 0, 0);
+  TK.poseUnit = function (kind, p, u, dt, time) {
+    if (kind === 'dragon') {
+      const amp = u.calm ? 0.28 : 0.6, w = u.calm ? 4.2 : 6.5, f = Math.sin(time * w + u.ph), g = Math.sin(time * w + u.ph - 0.9);
+      if (u.rest) { p.wingL.rotation.set(0, 0.5, 0.9); p.wingR.rotation.set(0, -0.5, -0.9); }
+      else { p.wingL.rotation.set(g * 0.18, 0, -0.15 - f * amp); p.wingR.rotation.set(g * 0.18, 0, 0.15 + f * amp); }
+      p.tail.rotation.y = Math.sin(time * (u.rest ? 0.9 : 2.4) + u.ph) * 0.35; p.tail.rotation.x = -0.1 + g * (u.rest ? 0.02 : 0.12);
+      p.head.rotation.x += ((u.burst > 0 ? 0.45 : 0.05 + g * 0.05) - p.head.rotation.x) * Math.min(1, dt * 8); u.jaw = (u.jaw || 0) + ((u.burst > 0 ? 0.55 : 0.04) - (u.jaw || 0)) * Math.min(1, dt * 14);
+      u.jaw0 = u.jaw0 || p.jaw.position.clone().sub(p.head.position); p.jaw.position.copy(u.jaw0).applyAxisAngle(X1, p.head.rotation.x).add(p.head.position); p.jaw.rotation.x = p.head.rotation.x + u.jaw;   // Kiefer folgt dem Kopf
+    } else if (kind === 'heli') { if (!u.rest) { p.rotor.rotation.y += dt * 34; p.tail.rotation.x += dt * 41; } }
+    else if (kind === 'drone') { p.fanA.rotation.y += dt * 38; p.fanB.rotation.y -= dt * 38; }
+  };
+
   TK.Arsenal = function (scene, C, SC) {
     const a = V(), b = V(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), col = new THREE.Color(), sc = V();
     // Effekt-Haken: das Grafikpaket ersetzt ihn durch Rauch, Feuer und Funken
@@ -2713,13 +2897,13 @@ TK.disposeRoom = function (root) {
     const flat = (p, z) => Math.hypot(p.x - z.x, p.z - z.z);
     const alive = () => C.enemies.filter(e => !e.dead && e.placed);
     // Flächenschaden: in der Mitte voll, am Rand noch 40 %
-    function blast(p, r, dmg, color, sound) {
-      for (const e of alive()) { const d = flat(e.pos, p); if (d <= r) C.damage(e, dmg * (1 - 0.6 * d / r)); }
+    function blast(p, r, dmg, color, sound, src) {
+      for (const e of alive()) { const d = flat(e.pos, p); if (d <= r) C.damage(e, dmg * (1 - 0.6 * d / r), src); }
       fx('boom', p, r, color); snd(sound || 'boom', p);
     }
     const geo = {
       bolt: new THREE.BoxGeometry(0.012, 0.012, 0.13), shell: new THREE.BoxGeometry(0.03, 0.03, 0.05),
-      rocket: new THREE.BoxGeometry(0.014, 0.014, 0.05),
+      rocket: new THREE.BoxGeometry(0.014, 0.014, 0.05), fireball: new THREE.BoxGeometry(0.03, 0.03, 0.03),
     };
     const mats = {};
     const mat = c => mats[c] || (mats[c] = new THREE.MeshBasicMaterial({ color: c }));
@@ -2738,7 +2922,7 @@ TK.disposeRoom = function (root) {
         a.set(from.x + dir.x * gone, y, from.z + dir.z * gone); b.copy(this.m.position); this.m.position.copy(a); this.m.lookAt(a.add(a.clone().sub(b)));
         for (const x of alive()) if (!hit.has(x)) {  // Abstand zur Flugbahn dieses Bildes
           const p = this.m.position, rx = x.pos.x - p.x, rz = x.pos.z - p.z, along = rx * dir.x + rz * dir.z;
-          if (along <= 0.05 && along >= -step - 0.05 && Math.abs(rx * dir.z - rz * dir.x) < 0.065) { hit.add(x); C.damage(x, d.dmg); fx('spark', chest(x), 0.05, 0xffe2b0); snd('arrowhit', x.pos); }
+          if (along <= 0.05 && along >= -step - 0.05 && Math.abs(rx * dir.z - rz * dir.x) < 0.065) { hit.add(x); C.damage(x, d.dmg, t); fx('spark', chest(x), 0.05, 0xffe2b0); snd('arrowhit', x.pos); }
         }
         this.last.copy(this.m.position);
         if (hit.size >= d.pierce || gone > far) this.done = true;
@@ -2755,7 +2939,7 @@ TK.disposeRoom = function (root) {
         if (k < 1) return;
         this.done = true;
         if (d.strike) { ray(to.clone().setY(B.top + 1.7), to, d.shot, 0.016, 0.34); fx('strike', to, d.splash, d.shot); }   // Lasermörser: Strahl von oben
-        blast(to, d.splash, d.dmg, d.shot, d.hit);
+        blast(to, d.splash, d.dmg, d.shot, d.hit, t);
       });
       fx('muzzle', from, 0.10, d.strike ? d.shot : 0xffb060);
     }
@@ -2763,7 +2947,7 @@ TK.disposeRoom = function (root) {
       const d = t.def, seen = new Set(); let from = muzzle(t), dmg = d.dmg;
       for (let i = 0; e && i < d.jumps; i++) {
         const p = chest(e); zigzag(from, p, d.shot, 0.0042, 0.24); seen.add(e); fx('spark', p, 0.07, d.shot);
-        const at = e.pos.clone(); C.damage(e, dmg); dmg *= 0.75; from = p;
+        const at = e.pos.clone(); C.damage(e, dmg, t); dmg *= 0.75; from = p;
         e = alive().filter(x => !seen.has(x) && flat(x.pos, at) <= d.jump).sort((x, y) => flat(x.pos, at) - flat(y.pos, at))[0];
       }
       fx('muzzle', muzzle(t), 0.07, d.shot);
@@ -2771,7 +2955,7 @@ TK.disposeRoom = function (root) {
     function rail(t, e) {
       const d = t.def, from = muzzle(t), aim = chest(e), dir = aim.clone().sub(from).setY(0).normalize(), end = from.clone().addScaledVector(dir, d.range); end.y = aim.y;
       from.addScaledVector(dir, 0.09);
-      for (const x of alive()) { const rx = x.pos.x - from.x, rz = x.pos.z - from.z, along = rx * dir.x + rz * dir.z; if (along > -0.05 && along < d.range && Math.abs(rx * dir.z - rz * dir.x) < 0.06) { fx('spark', chest(x), 0.10, d.shot); C.damage(x, d.dmg); } }
+      for (const x of alive()) { const rx = x.pos.x - from.x, rz = x.pos.z - from.z, along = rx * dir.x + rz * dir.z; if (along > -0.05 && along < d.range && Math.abs(rx * dir.z - rz * dir.x) < 0.06) { fx('spark', chest(x), 0.10, d.shot); C.damage(x, d.dmg, t); } }
       ray(from, end, d.shot, 0.007, 0.42); fx('rail', from, 0.1, d.shot, end);
     }
     function rocket(t, e, from, dir, dmg, splash, speed) {
@@ -2783,9 +2967,31 @@ TK.disposeRoom = function (root) {
         a.subVectors(this.last, this.m.position); const dist = a.length(); a.normalize();
         const sp = Math.min(speed, speed * (0.45 + life * 1.1)); v.normalize().lerp(a, Math.min(1, dt * (2 + life * 9))).normalize().multiplyScalar(sp);
         this.m.position.addScaledVector(v, dt); this.m.lookAt(b.copy(this.m.position).add(v));
-        if (dist < Math.max(0.045, sp * dt * 1.2) || life > 4 || this.m.position.y < B.top) { this.done = true; blast(this.last.clone().setY(B.top + 0.02), splash, dmg, t.def.shot, t.def.hit || 'boomsmall'); }
+        if (dist < Math.max(0.045, sp * dt * 1.2) || life > 4 || this.m.position.y < B.top) { this.done = true; blast(this.last.clone().setY(B.top + 0.02), splash, dmg, t.def.shot, t.def.hit || 'boomsmall', t); }
       });
     }
+    // ---------- Notschlag der Basis: trifft die dichteste Gruppe ----------
+    this.strike = function (dmg, color) {
+      const list = alive(); if (!list.length) return false;
+      const best = list.map(e => [e, list.filter(x => flat(x.pos, e.pos) < 0.4).reduce((n, x) => n + x.hp, 0)]).sort((x, y) => y[1] - x[1])[0][0];
+      const p = best.pos.clone().setY(B.top + 0.02);
+      [0, 0.16, 0.32].forEach((w, i) => later.push({ in: w, run: () => { const z = p.clone().add(V((i - 1) * 0.16, 0, (i % 2) * 0.12)); ray(z.clone().add(V(-0.5, 1.7, 0.2)), z, color, 0.02, 0.4); fx('strike', z, 0.34, color); blast(z, 0.36, dmg / 3 * 1.5, color, 'strike'); } }));
+      return true;
+    };
+    // ---------- eigener Flieger (pilot.js) ----------
+    this.fireball = function (from, dir, g, dmg, src) {
+      let life = 0; const m = shot('fireball', { def: { shot: g.color } }, from, from, null, function (dt) {
+        life += dt; this.m.position.addScaledVector(dir, 2.7 * dt); this.last.copy(this.m.position); const p = this.m.position;
+        const hit = alive().some(e => flat(e.pos, p) < 0.06 * e.def.scale && Math.abs(p.y - e.pos.y - 0.05) < 0.09 * e.def.scale);
+        if (hit || p.y < B.top + 0.01 || life > 1.6) { this.done = true; blast(p.clone().setY(B.top + 0.03), g.splash, dmg, g.color, 'boomsmall', src); }
+      }); return m;
+    };
+    this.tracer = function (from, to, g, dmg, src, target) {
+      if (g.kind === 'laser') ray(from, to, g.color, 0.0022, 0.09); else beam(from, to, g.color, 0.0028, 0.06);
+      fx('spark', to, 0.03, g.color); if (target) C.damage(target, dmg, src);
+    };
+    this.alive = alive; this.chest = chest;
+
     const later = [];                                // Salven: nächste Rakete nach kurzer Pause
     function salvo(t, e) {
       for (let i = 0; i < t.def.salvo; i++) later.push({ in: i * 0.13, run: () => {
@@ -2808,13 +3014,13 @@ TK.disposeRoom = function (root) {
     // ---------- Flieger ----------
     const fd = TK.TOWERS.flyer, air = fd && fd.air, table = TK.CFG.table;
     let pool = null;
-    if (air && fd.unit) { const u = fd.unit(); u.scale.multiplyScalar(SC); pool = new TK.Pool(scene, u, fd.pivots, 40 * air.n); }
+    if (air && fd.unit) { const u = fd.unit(); u.scale.multiplyScalar(SC); pool = new TK.Pool(scene, u, fd.pivots, 60 * (air.n + 1)); }
     this.units = [];
     function spawnUnits(t) {
-      t.units = [];
-      for (let i = 0; i < air.n; i++) {
+      t.units = []; const n = t.def.air.n;
+      for (let i = 0; i < n; i++) {
         const o = pool.create(); o.rotation.order = 'YXZ';
-        t.units.push({ o, t, i, pos: t.pos.clone().setY(t.pos.y + 0.3 * SC), vel: V(0, 0.5, 0), yaw: t.mesh.rotation.y, lean: 0, pitch: 0, ph: Math.random() * 6 + i * 6.28 / air.n, cool: 0.6 + i * 0.25, big: 1.5, look: 0, burst: 0, tick: 0, tgt: null, age: 0 });
+        t.units.push({ o, t, i, pos: t.pos.clone().setY(t.pos.y + 0.3 * SC), vel: V(0, 0.5, 0), yaw: t.mesh.rotation.y, lean: 0, pitch: 0, ph: Math.random() * 6 + i * 6.28 / n, cool: 0.6 + i * 0.25, big: 1.5, look: 0, burst: 0, tick: 0, tgt: null, age: 0 });
       }
       snd(air.kind === 'dragon' ? 'roar' : air.kind === 'heli' ? 'rotorstart' : 'dronestart', t.pos);
     }
@@ -2848,28 +3054,18 @@ TK.disposeRoom = function (root) {
         if (u.burst <= 0 && u.cool <= 0) { u.burst = air.burst; u.cool = air.burst + air.pause; u.tick = 0; snd('flame', u.pos); }
         if (u.burst > 0) {
           u.burst -= dt; u.tick -= dt; fx('flame', nose, dt, 0xff8a2a, T.pos);
-          if (u.tick <= 0) { u.tick = 0.15; for (const e of list) if (!e.dead && flat(e.pos, T.pos) < d.splash) C.damage(e, d.dmg); }
+          if (u.tick <= 0) { u.tick = 0.15; for (const e of list) if (!e.dead && flat(e.pos, T.pos) < d.splash) C.damage(e, d.dmg, u.t); }
         }
       } else if (u.cool <= 0) {
         u.cool = 1 / d.rate * (0.9 + Math.random() * 0.2); const p = chest(T);
         if (air.kind === 'heli') { a.copy(p).add(V(Math.random() - 0.5, 0, Math.random() - 0.5).multiplyScalar(0.03)); beam(nose, a, d.shot, 0.0035, 0.06); fx('gun', nose, 0.03, d.shot, a); snd('heligun', u.pos); }
         else { ray(nose, p, d.shot, 0.0026, 0.12); fx('spark', p, 0.04, d.shot); snd('dronezap', u.pos); }
-        C.damage(T, d.dmg);
+        C.damage(T, d.dmg, u.t);
       }
-      if (air.rocket && u.big <= 0 && !T.dead) { u.big = air.rocket.every; const s = rocket(u.t, T, u.pos.clone().add(V(0, -0.03, 0)), V(Math.sin(u.yaw), -0.1, Math.cos(u.yaw)), air.rocket.dmg, air.rocket.splash, 1.6); s.air = true; snd('rocket', u.pos); }
+      const rk = d.air.rocket;
+      if (rk && u.big <= 0 && !T.dead) { u.big = rk.every; const s = rocket(u.t, T, u.pos.clone().add(V(0, -0.03, 0)), V(Math.sin(u.yaw), -0.1, Math.cos(u.yaw)), rk.dmg, rk.splash, 1.6); s.air = true; snd('rocket', u.pos); }
     }
-    // Flügel, Rotoren und Schwanz bewegen
-    function pose(u, dt, time) {
-      const p = u.o.userData;
-      if (air.kind === 'dragon') {
-        const f = Math.sin(time * 6.5 + u.ph), g = Math.sin(time * 6.5 + u.ph - 0.9);
-        p.wingL.rotation.z = -0.15 - f * 0.6; p.wingR.rotation.z = 0.15 + f * 0.6; p.wingL.rotation.x = p.wingR.rotation.x = g * 0.18;
-        p.tail.rotation.y = Math.sin(time * 2.4 + u.ph) * 0.35; p.tail.rotation.x = -0.1 + g * 0.12;
-        p.head.rotation.x += ((u.burst > 0 ? 0.45 : 0.05 + g * 0.05) - p.head.rotation.x) * Math.min(1, dt * 8); u.jaw = (u.jaw || 0) + ((u.burst > 0 ? 0.55 : 0.04) - (u.jaw || 0)) * Math.min(1, dt * 14);
-        u.jaw0 = u.jaw0 || p.jaw.position.clone().sub(p.head.position); p.jaw.position.copy(u.jaw0).applyAxisAngle(sc.set(1, 0, 0), p.head.rotation.x).add(p.head.position); p.jaw.rotation.x = p.head.rotation.x + u.jaw;   // Kiefer folgt dem Kopf
-      } else if (air.kind === 'heli') { p.rotor.rotation.y += dt * 34; p.tail.rotation.x += dt * 41; }
-      else { p.fanA.rotation.y += dt * 38; p.fanB.rotation.y -= dt * 38; }
-    }
+    const pose = (u, dt, time) => TK.poseUnit(air.kind, u.o.userData, u, dt, time);
 
     // ---------- pro Bild ----------
     this.update = function (dt, time) {
@@ -2880,7 +3076,7 @@ TK.disposeRoom = function (root) {
         for (const t of C.all) {
           if (t.type !== 'flyer') continue;
           if (!t.placed) { if (t.units) for (const u of t.units) if (u.tgt) u.tgt.hunt--; t.units = null; continue; }
-          if (!t.units) spawnUnits(t);
+          if (!t.units || t.units.length !== t.def.air.n) { if (t.units) for (const u of t.units) if (u.tgt) u.tgt.hunt--; spawnUnits(t); }
           for (const u of t.units) { if (dt > 0) flyUnit(u, dt, time, list); this.units.push(u); }
         }
         pool.sync(this.units.map(u => u.o));
@@ -2918,11 +3114,22 @@ TK.disposeRoom = function (root) {
     }
     for (const id in TK.ENEMIES) {
       const m = TK.models.knight(TK.ENEMIES[id]); m.scale.multiplyScalar(SC);
-      knightPools[id] = new TK.Pool(scene, m, ['legL', 'legR', 'arm'], 300);
+      knightPools[id] = new TK.Pool(scene, m, ['legL', 'legR', 'arm'], 120);
     }
     const hitGeo = new THREE.BoxGeometry(0.17, 0.28, 0.17).translate(0, 0.14, 0);
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
     const camQ = new THREE.Quaternion();
+    // Rangzeichen: goldene Steine je Stufe, bei Spezialisierung vier schwebende Kristalle
+    const MAXR = 600, rank = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), MAXR), rM = new THREE.Matrix4(), rQ = new THREE.Quaternion(), rP = new THREE.Vector3(), rS = new THREE.Vector3(), rC = new THREE.Color(), UPV = new THREE.Vector3(0, 1, 0);
+    rank.frustumCulled = false; rank.count = 0; rank.userData.live = 1; for (let i = 0; i < MAXR; i++) rank.setColorAt(i, rC.set(0xffffff)); scene.add(rank);
+    const ranks = now => {
+      let n = 0; const put = (x, y, z, s, a, c) => { if (n >= MAXR) return; rank.setMatrixAt(n, rM.compose(rP.set(x, y, z), rQ.setFromAxisAngle(UPV, a), rS.set(s, s, s))); rank.setColorAt(n++, rC.set(c)); };
+      for (const t of this.towers) {
+        for (let i = 1; i < t.lvl; i++) put(t.pos.x + (i - 1.5) * 0.026, t.pos.y + 0.009, t.pos.z + 0.064, 0.013, 0.785, 0xffc83a);
+        if (t.mast != null) for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + now * 0.8; put(t.pos.x + Math.cos(a) * 0.075, t.pos.y + 0.05 + Math.sin(now * 2 + i) * 0.006, t.pos.z + Math.sin(a) * 0.075, 0.011, now * 2, t.mast ? 0x5ad8ff : 0xff6ad0); }
+      }
+      rank.count = n; if (n) rank.instanceMatrix.needsUpdate = rank.instanceColor.needsUpdate = true;
+    };
     this.sync = function () {
       for (const id in towerPools) towerPools[id].sync(this.all.filter(t => t.type === id && !t.hidden).map(t => t.mesh));
       for (const id in knightPools) knightPools[id].sync(this.enemies.filter(e => e.type === id && !e.dead && e.placed).map(e => e.mesh));
@@ -2938,13 +3145,17 @@ TK.disposeRoom = function (root) {
       const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.012), new THREE.MeshBasicMaterial({ color: 0x220d08 }));
       const fg = new THREE.Mesh(new THREE.PlaneGeometry(0.076, 0.008), new THREE.MeshBasicMaterial({ color: 0x6ee06a }));
       fg.position.z = 0.0005; bar.add(bg, fg); bar.visible = false;
-      bar.scale.setScalar(SC);
+      bar.scale.setScalar(def.boss ? SC * 2.2 : SC);
       scene.add(bar);
-      this.enemies.push({ type, def, mesh, bar, fg, hp, maxHp: hp, d: 0, slowT: 0, phase: Math.random() * 6, pos: new THREE.Vector3() });
+      this.enemies.push({ type, def, mesh, bar, fg, hp, maxHp: hp, d: 0, slowT: 0, stunT: 0, frailT: 0, healT: 1, phase: Math.random() * 6, pos: new THREE.Vector3() });
     };
 
-    this.damage = function (e, dmg) {
+    // src = Turm (oder eigener Flieger), der den Schaden macht
+    this.damage = function (e, dmg, src) {
       if (e.dead) return;
+      if (e.frailT > 0) dmg *= e.frail;
+      if (e.def.block) dmg = Math.max(dmg * 0.35, dmg - e.def.block);
+      if (src) { src.done = (src.done || 0) + Math.min(dmg, e.hp); if (dmg >= e.hp) src.kills = (src.kills || 0) + 1; }
       e.hp -= dmg;
       e.bar.visible = true;
       e.fg.scale.x = Math.max(0.001, e.hp / e.maxHp);
@@ -2960,13 +3171,18 @@ TK.disposeRoom = function (root) {
     // ---------- Türme ----------
     // all = jeder Turm (Ablage, Hand, Tisch), towers = nur die auf dem Tisch
     this.makeTower = function (type) {
-      const def = TK.TOWERS[type], mesh = towerPools[type].create();
+      const def = TK.towerStats(type), mesh = towerPools[type].create();
       const hit = new THREE.Mesh(hitGeo, hitMat);        // unsichtbar, nur zum Anzielen
       mesh.add(hit);
-      const t = { type, def, mesh, hit, pos: new THREE.Vector3(), cool: 0, head: mesh.userData.head, spent: def.cost };
+      const t = { type, def, mesh, hit, pos: new THREE.Vector3(), cool: 0, head: mesh.userData.head, spent: def.cost, lvl: 1, mast: null, aim: 0, done: 0, kills: 0 };
       hit.userData.tower = t;
       this.all.push(t);
       return t;
+    };
+    // nach dem Aufwerten: Werte neu ausrechnen, Turm wird ein wenig größer
+    this.retune = function (t) {
+      t.def = TK.towerStats(t.type, t.lvl, t.mast);
+      t.mesh.userData.base = SC * (1 + 0.05 * (t.lvl - 1) + (t.mast != null ? 0.04 : 0)); t.mesh.scale.setScalar(t.mesh.userData.base);
     };
     this.place = function (t, c, r) {
       t.c = c; t.r = r; t.placed = true; t.cool = 0;
@@ -3001,10 +3217,14 @@ TK.disposeRoom = function (root) {
     function fire(t, e) {
       if (self.arsenal.fire(t, e)) return;
       snd(t.def.sfx, t.pos);
-      const m = new THREE.Mesh(shotGeo[t.def.projectile], shotMat[t.type]);
-      m.position.copy(t.pos); m.position.y += t.def.muzzle * SC;
-      scene.add(m);
-      self.shots.push({ m, t, target: e, last: e.pos.clone() });
+      const goals = [e];
+      if (t.def.multi) for (const x of self.enemies) if (goals.length < t.def.multi && x !== e && !x.dead && x.placed && Math.hypot(x.pos.x - t.pos.x, x.pos.z - t.pos.z) <= t.def.range) goals.push(x);
+      for (const x of goals) {
+        const m = new THREE.Mesh(shotGeo[t.def.projectile], shotMat[t.type]);
+        m.position.copy(t.pos); m.position.y += t.def.muzzle * SC;
+        scene.add(m);
+        self.shots.push({ m, t, target: x, last: x.pos.clone() });
+      }
     }
 
     // ---------- Partikel (kleine Würfel) ----------
@@ -3027,8 +3247,13 @@ TK.disposeRoom = function (root) {
       // Ritter bewegen
       for (const e of this.enemies) {
         if (e.dead) continue;
-        e.slowT = Math.max(0, e.slowT - dt);
-        const sp = e.def.speed * (e.slowT > 0 ? e.slowMul : 1);
+        e.slowT = Math.max(0, e.slowT - dt); e.stunT = Math.max(0, e.stunT - dt); e.frailT = Math.max(0, e.frailT - dt);
+        if (e.def.heal && (e.healT -= dt) <= 0) {   // Heiler: alle in der Nähe
+          e.healT = 1; let any = false;
+          for (const x of this.enemies) if (x !== e && !x.dead && x.placed && x.hp < x.maxHp && x.pos.distanceTo(e.pos) < 0.42) { x.hp = Math.min(x.maxHp, x.hp + x.maxHp * e.def.heal); x.fg.scale.x = x.hp / x.maxHp; x.fg.position.x = -0.038 * (1 - x.fg.scale.x); any = true; }
+          if (any) { this.fx('heal', e.pos, 0.42, 0x5affa0); snd('heal', e.pos); }
+        }
+        const sp = e.stunT > 0 ? 0 : e.def.speed * (e.slowT > 0 ? e.slowMul : 1);
         e.d += sp * dt;
         if (e.d >= B.pathLen) {                   // Burg erreicht
           e.dead = true; e.reached = true;
@@ -3058,10 +3283,13 @@ TK.disposeRoom = function (root) {
       for (const t of this.towers) {
         t.cool -= dt;
         if (t.mesh.userData.spin) t.head.rotation.y += dt * 1.5;
-        let best = null;
+        let best = null, top = -1e9;
         for (const e of this.enemies) {
           const dx = e.pos.x - t.pos.x, dz = e.pos.z - t.pos.z;
-          if (dx * dx + dz * dz <= t.def.range * t.def.range && dx * dx + dz * dz >= (t.def.min || 0) ** 2 && (!best || e.d > best.d)) best = e;
+          if (dx * dx + dz * dz <= t.def.range * t.def.range && dx * dx + dz * dz >= (t.def.min || 0) ** 2) {
+            const v = t.aim === 1 ? -e.d : t.aim === 2 ? e.hp : t.aim === 3 ? -(dx * dx + dz * dz) : e.d;
+            if (v > top) { top = v; best = e; }
+          }
         }
         if (best) {
           if (!t.mesh.userData.spin) {
@@ -3081,12 +3309,14 @@ TK.disposeRoom = function (root) {
         if (dist <= step) {
           s.done = true;
           const d = s.t.def; snd(d.hit, s.last);
+          const hurt = e => this.damage(e, d.dmg * (d.crit && Math.random() < d.crit ? 3 : 1), s.t);
+          const chill = e => { e.slowT = d.slowTime; e.slowMul = e.def.boss ? 0.5 + d.slow / 2 : d.slow; if (d.frail) { e.frailT = d.slowTime; e.frail = d.frail; } };
           if (d.splash) {
-            for (const e of this.enemies) if (e.pos.distanceTo(s.last) <= d.splash) this.damage(e, d.dmg);
+            for (const e of this.enemies) if (e.pos.distanceTo(s.last) <= d.splash) { hurt(e); if (d.stun && !e.def.boss && Math.random() < d.stun) e.stunT = 0.6; }
             this.puff(s.last, 0x3a3a40, 8);
           } else if (!s.target.dead) {
-            if (d.slow) { s.target.slowT = d.slowTime; s.target.slowMul = d.slow; this.puff(s.last, 0xbff0ff, 4); }
-            this.damage(s.target, d.dmg);
+            if (d.slow) { chill(s.target); if (d.slowSplash) for (const e of this.enemies) if (!e.dead && e.placed && e.pos.distanceTo(s.target.pos) <= d.slowSplash) chill(e); this.puff(s.last, 0xbff0ff, 4); }
+            hurt(s.target);
           }
         } else {
           s.m.position.addScaledVector(tmp.normalize(), step);
@@ -3114,7 +3344,7 @@ TK.disposeRoom = function (root) {
 
       // Burgfahne flattert
       if (B.castle) B.castle.userData.flag.rotation.y = Math.sin(time * 3) * 0.25;
-      this.sync();
+      ranks(time); this.sync();
     };
 
     this.clear = function () {
@@ -3123,6 +3353,161 @@ TK.disposeRoom = function (root) {
       for (const s of this.shots) scene.remove(s.m);
       this.enemies = []; this.shots = []; this.parts = []; this.arsenal.clear();
     };
+  };
+})();
+
+</script>
+<script>
+// =====================================================================
+//  SELBST FLIEGEN. In der Basis gekauft (TK.BASE.craft), steht der Flieger
+//  auf seinem Platz. Beim Einsteigen schrumpft der Spieler: der ganze
+//  Standpunkt (rig) wird auf SCALE verkleinert und sitzt im Cockpit.
+//  Werte stehen in config.js (TK.CRAFT), Modelle in towers.js
+//  (TOWER_SKINS[..].craft) und die Cockpits unten in dieser Datei.
+//
+//  Der Boden bleibt waagerecht und Drehen ist weich, damit einem nicht
+//  schlecht wird. Nur der Flieger selbst neigt sich.
+// =====================================================================
+(function () {
+  const SCALE = 0.05, B = TK.board, SC = TK.SCALE, table = TK.CFG.table;
+  const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, UP = V(0, 1, 0);
+  const snd = (n, p, v) => { if (TK.sound) TK.sound.play(n, p, v); };
+
+  // ---------- Cockpits, in echten Metern. Augen bei 0/0/0, vorne ist -z ----------
+  const C = TK.tex.color, box = TK.box;
+  const glow = (key, color, e) => TK.tex.mat(key, { color, emissive: e });
+  const R = (p, w, h, d, x, y, z, m, rx = 0, ry = 0, rz = 0, k = 0) => { const q = box(p, w, h, d, x, y, z, m, k); q.rotation.set(rx, ry, rz); return q; };
+  const COCKPIT = {
+    dragon(g, unit) {                                // man sitzt im Sattel, Hals, Kopf und Flügel sind der echte Drache
+      const d = unit(), k = 13; d.scale.setScalar(k); d.rotation.y = Math.PI; d.position.set(0, -1.12, 0.12); g.add(d);
+      const le = TK.tex.texMat('leather'), gd = C(0xd9b23a);
+      box(g, 0.46, 0.09, 0.62, 0, -0.75, 0.12, le, 2); box(g, 0.40, 0.22, 0.10, 0, -0.70, 0.44, le, 2); box(g, 0.16, 0.16, 0.10, 0, -0.70, -0.20, le, 2); box(g, 0.18, 0.05, 0.12, 0, -0.56, -0.20, gd);
+      for (const s of [-1, 1]) { box(g, 0.05, 0.34, 0.30, s * 0.30, -1.08, 0.06, le, 2); box(g, 0.09, 0.03, 0.14, s * 0.34, -1.10, 0.02, gd); R(g, 0.018, 0.018, 0.78, s * 0.10, -0.55, -0.60, C(0x3a2414), 0.10, s * 0.06); }
+      return { d, sign: [0, -0.50, -0.36, -0.85] };
+    },
+    heli(g) {                                        // Kanzel mit Streben, Pult, Knüppel und kreisendem Rotor
+      const od = C(0x4b5638), k = C(0x2b2b30), cm = TK.tex.texMat('camo'), a = glow('laterne', 0xffe6a8, 0xd09a30), r = glow('rotlicht', 0xff4a3a, 0xc01810), gr = glow('schirm1', 0x6affa0, 0x20c060);
+      box(g, 1.24, 0.06, 1.7, 0, -1.12, 0.1, k); for (const s of [-1, 1]) { box(g, 0.07, 0.52, 1.6, s * 0.62, -1.06, 0.15, cm, 1.5); box(g, 0.10, 0.05, 1.6, s * 0.61, -0.54, 0.15, k); R(g, 0.032, 1.16, 0.045, s * 0.58, -0.56, -0.60, od, 0.28, 0, s * 0.16); box(g, 0.06, 1.1, 0.07, s * 0.62, -0.52, 0.42, od); box(g, 0.05, 0.05, 1.1, s * 0.47, 0.50, -0.08, od); }
+      box(g, 1.0, 0.06, 0.06, 0, 0.50, -0.46, od); box(g, 1.1, 0.05, 1.0, 0, 0.54, 0.35, od); R(g, 1.12, 0.10, 0.40, 0, -0.58, -0.72, k, 0.25); R(g, 1.10, 0.30, 0.06, 0, -0.80, -0.60, k, -0.35); box(g, 0.5, 0.32, 0.5, 0, -1.02, -1.05, cm, 1.5); box(g, 0.34, 0.20, 0.5, 0, -0.98, -1.45, cm, 1.5); box(g, 0.07, 0.07, 0.6, 0, -0.98, -1.85, k);
+      for (let i = 0; i < 5; i++) { const x = -0.44 + i * 0.09 + (i > 1 ? 0.5 : 0); R(g, 0.075, 0.075, 0.02, x > 0.5 ? 0.46 : x, -0.56, -0.60, i % 2 ? gr : a, -0.55); } for (let i = 0; i < 8; i++) box(g, 0.022, 0.02, 0.022, -0.42 + (i % 4) * 0.05 + (i > 3 ? 0.70 : 0), -0.455, -0.66, [r, a, gr, C(0xd8d8d8)][i % 4]);
+      box(g, 0.035, 0.36, 0.035, 0.0, -1.0, -0.22, k); R(g, 0.05, 0.14, 0.05, 0.0, -0.70, -0.23, k, 0.2); box(g, 0.02, 0.02, 0.02, 0, -0.56, -0.25, r);
+      const ro = new THREE.Group(); ro.position.set(0, 0.92, 0.35); g.add(ro); box(ro, 0.12, 0.10, 0.12, 0, -0.02, 0, k); for (const q of [0, Math.PI / 2]) R(ro, 6.4, 0.025, 0.22, 0, 0.05, 0, C(0x3a3a3e), 0, q); box(g, 0.10, 0.36, 0.10, 0, 0.58, 0.35, k);
+      return { ro, sign: [0, -0.45, -0.68, -0.5] };
+    },
+    jet(g) {                                         // schmale Kanzel, Leuchtpult, lange Nase, Flügel mit Laserkanonen
+      const w = TK.tex.texMat('white'), d = C(0x2c3344), m = C(0x56607a), cy = glow('cyan', 0x4fe0ff, 0x1a90b8), pk = glow('violett', 0xb79bff, 0x5a30c0), rd = glow('rot', 0xff5a6e, 0xd02040);
+      box(g, 0.90, 0.06, 1.6, 0, -1.05, 0.1, d); for (const s of [-1, 1]) { R(g, 0.10, 0.46, 1.9, s * 0.52, -1.02, 0.0, w, 0, 0, s * 0.22, 1); box(g, 0.05, 0.03, 1.8, s * 0.475, -0.56, 0.0, cy); R(g, 0.022, 0.028, 1.25, s * 0.40, 0.12, -0.42, m, -0.62, s * 0.12); box(g, 0.05, 0.05, 1.0, s * 0.24, 0.50, 0.50, m); box(g, 0.12, 0.05, 0.5, s * 0.42, -0.66, 0.05, d); for (let i = 0; i < 4; i++) box(g, 0.05, 0.02, 0.05, s * 0.42, -0.61, -0.12 + i * 0.09, [cy, pk, rd, cy][i]); }
+      box(g, 0.56, 0.05, 0.06, 0, 0.50, 0.02, m); R(g, 0.94, 0.09, 0.34, 0, -0.62, -0.72, d, 0.30); R(g, 0.90, 0.22, 0.05, 0, -0.80, -0.58, d, -0.4); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) R(g, 0.10, 0.012, 0.045, s * 0.36, -0.545 - i * 0.012, -0.68 + i * 0.07, [cy, pk, cy][i], 0.30);
+      box(g, 0.62, 0.20, 0.9, 0, -0.88, -1.30, w, 1); box(g, 0.44, 0.15, 0.9, 0, -0.87, -2.10, w, 1); box(g, 0.24, 0.10, 0.6, 0, -0.85, -2.75, d); box(g, 0.05, 0.015, 2.0, 0, -0.675, -1.75, cy); box(g, 0.04, 0.03, 0.5, 0, -0.64, -1.05, m);
+      for (const s of [-1, 1]) { R(g, 2.5, 0.05, 1.0, s * 1.85, -0.98, 0.25, w, 0, s * -0.30, s * -0.05, 1); R(g, 2.5, 0.055, 0.06, s * 1.72, -0.98, -0.26, cy, 0, s * -0.30, s * -0.05); box(g, 0.16, 0.16, 1.1, s * 1.55, -1.02, -0.45, d); box(g, 0.07, 0.07, 0.7, s * 1.55, -0.975, -1.25, m); box(g, 0.09, 0.09, 0.05, s * 1.55, -0.985, -1.60, rd); }
+      box(g, 0.05, 0.26, 0.05, 0.24, -0.98, -0.20, m); box(g, 0.06, 0.12, 0.06, 0.24, -0.74, -0.21, d); box(g, 0.02, 0.02, 0.02, 0.24, -0.61, -0.22, rd);
+      return { sign: [0, -0.49, -0.66, -0.5] };
+    },
+  };
+
+  // o = { scene, room, camera, rig, player, state, vr, combat, era }
+  TK.Pilot = function (o) {
+    const P = this, S = o.state, K = TK.CRAFT[o.era], skin = TK.TOWER_SKINS[o.era].craft, vr = o.vr;
+    P.name = K.name; P.on = false; P.src = { def: K, done: 0, kills: 0 };
+    // ---------- Flieger von außen ----------
+    const craft = skin.unit(), piv = skin.pivots.map(n => craft.userData[n]);
+    TK.bake(craft, piv); piv.forEach(p => TK.bake(p)); const size = SC * skin.size; craft.scale.setScalar(size); craft.rotation.order = 'YXZ'; craft.visible = false; o.room.add(craft);
+    const u = { ph: 0, burst: 0, rest: true, calm: true }, dock = V(), pos = V(), vel = V(), from = V();
+    let home = 1, yaw = 0, turnV = 0, lean = 0, cool = 0, side = 1, saved = null, eye0 = V(), yaw0 = 0, cp = null, parts = null, sign = null, t = 0, exitFn = null;
+    const input = { x: 0, z: 0, y: 0, turn: 0, fire: false };
+    function dockPos() { const c = B.castle.position; return dock.set(c.x + skin.perch[0] * SC, c.y + skin.perch[1] * SC, c.z + skin.perch[2] * SC); }
+
+    // ---------- Cockpit ----------
+    function buildCockpit() {
+      cp = new THREE.Group(); parts = COCKPIT[skin.kind](cp, skin.unit); const skip = [];
+      if (parts.d) { const pv = skin.pivots.map(n => parts.d.userData[n]); TK.bake(parts.d, pv); pv.forEach(p => TK.bake(p)); skip.push(parts.d); }
+      if (parts.ro) { TK.bake(parts.ro); skip.push(parts.ro); }
+      TK.bake(cp, skip);
+      const [x, y, z, rx] = parts.sign; sign = TK.tex.sign(0.36, 0.118, 720, (c, w, h) => {
+        TK.tex.board(c, w, h, '#1d140c', '#f2c94c', 8); c.textBaseline = 'middle'; const list = [['Welle', S.wave], ['Basis', S.hp], ['Gold', S.gold], ['Treffer', P.src.kills]];
+        list.forEach(([k, v], i) => { const q = w * (i + 0.5) / 4; c.textAlign = 'center'; c.fillStyle = '#d8c8a0'; c.font = `34px ${TK.tex.TEXT}`; c.fillText(k, q, 44); c.fillStyle = '#ffd860'; c.font = `700 62px ${TK.tex.TEXT}`; c.fillText(v, q, 108); });
+        c.fillStyle = '#ffffff'; c.font = `700 36px ${TK.tex.TEXT}`; c.fillText(vr.active ? 'B oder Y drücken: aussteigen' : 'E drücken: aussteigen', w / 2, h - 40);
+      }, { key: () => [S.wave, S.hp, S.gold, P.src.kills, vr.active].join() });
+      sign.mesh.position.set(x, y, z); sign.mesh.rotation.x = rx; sign.mesh.material.fog = false; cp.add(sign.mesh);
+      cp.traverse(q => { q.castShadow = false; q.frustumCulled = false; });
+    }
+
+    // Entfernungen im Bild sind im Cockpit 20-mal größer, darum Lampen und Nebel für das Zeichnen mitskalieren
+    const lamps = []; let fog = null;
+    function drawIn() { lamps.length = 0; o.room.traverse(l => { if (l.isPointLight || l.isSpotLight) { lamps.push([l, l.intensity, l.distance]); l.intensity *= Math.pow(1 / SCALE, l.decay); l.distance /= SCALE; } }); }
+    function drawOut() { for (const [l, i, d] of lamps) { l.intensity = i; l.distance = d; } lamps.length = 0; }
+
+    // ---------- Ein- und Aussteigen (main.js blendet vorher ab) ----------
+    P.enter = function () {
+      const rig = o.rig, cam = o.camera; if (P.on) return;
+      if (!cp) buildCockpit();
+      cam.updateMatrixWorld(true);
+      saved = { p: rig.position.clone(), y: rig.rotation.y, far: cam.far, pyaw: o.player.yaw, pitch: o.player.pitch, cp: cam.position.clone() };
+      if (vr.active) { eye0.copy(cam.position); const f = V(0, 0, -1).applyQuaternion(cam.quaternion); yaw0 = Math.atan2(-f.x, -f.z); } else { eye0.set(0, 0, 0); yaw0 = 0; }
+      pos.copy(home < 1 ? craft.position : dockPos()); pos.y = Math.max(pos.y + 0.16, B.top + 0.45); yaw = Math.PI / 2; vel.set(0, 0, 0); turnV = 0; t = 0; cool = 0.4; input.fire = false;
+      o.player.yaw = yaw; o.player.pitch = -0.12;
+      cp.position.copy(eye0); cp.rotation.y = yaw0; rig.add(cp); rig.scale.setScalar(SCALE); cam.far = 60 / SCALE; cam.updateProjectionMatrix();
+      fog = o.scene.fog && [o.scene.fog.near, o.scene.fog.far]; if (fog) { o.scene.fog.near /= SCALE; o.scene.fog.far /= SCALE; }
+      o.scene.onBeforeRender = (r, s, c) => { if (P.on) drawIn(); }; o.scene.onAfterRender = drawOut;
+      craft.visible = false; u.rest = false; P.on = S.pilot = true; home = 0; place(); sign.refresh(); snd({ dragon: 'roar', heli: 'rotorstart', jet: 'jetstart' }[skin.kind], pos);
+    };
+    // now = sofort zurück an den alten Platz, der Flieger kehrt allein heim
+    P.leave = function () {
+      if (!P.on) return; const rig = o.rig, cam = o.camera; P.on = S.pilot = false;
+      cp.removeFromParent(); rig.scale.setScalar(1); rig.position.copy(saved.p); rig.rotation.set(0, saved.y, 0); cam.far = saved.far; if (!vr.active) cam.position.copy(saved.cp); cam.updateProjectionMatrix();
+      if (fog) { o.scene.fog.near = fog[0]; o.scene.fog.far = fog[1]; } drawOut(); o.scene.onBeforeRender = o.scene.onAfterRender = () => {};
+      o.player.yaw = saved.pyaw; o.player.pitch = saved.pitch; from.copy(pos); home = 0; craft.visible = true; craft.position.copy(pos);
+      rig.updateMatrixWorld(true);
+    };
+    function place() {                               // Standpunkt so setzen, dass die Augen im Cockpit sitzen
+      const rig = o.rig; rig.rotation.set(0, yaw - yaw0, 0); rig.position.copy(eye0).multiplyScalar(-SCALE).applyAxisAngle(UP, yaw - yaw0).add(pos); rig.updateMatrixWorld(true);
+    }
+
+    // ---------- Steuerung ----------
+    // VR: linker Stick fliegen, rechter Stick drehen und steigen, Zeigefinger schießen (die Hand zielt)
+    P.stick = function (h, ax, ay, fire) {
+      const d = v => Math.abs(v) < 0.15 ? 0 : Math.sign(v) * (Math.abs(v) - 0.15) / 0.85;
+      if (h === 'left') { input.x = d(ax); input.z = d(ay); input.fl = fire; } else { input.turn = -d(ax); input.y = -d(ay); input.fr = fire; }
+      input.fire = !!(input.fl || input.fr);
+    };
+    P.trigger = on => { input.fire = on; };
+    const ray = new THREE.Raycaster(), dir = V(), at = V(), a = V();
+    function shoot() {
+      const g = K.gun, ars = o.combat.arsenal, dmg = g.dmg * (1 + K.grow * Math.max(0, S.wave - 1));
+      if (vr.active) { if (!vr.aim(ray, input.fr ? 'right' : input.fl ? 'left' : null)) return; dir.copy(ray.ray.direction); } else o.camera.getWorldDirection(dir);
+      // Zielhilfe: nächster Gegner in der Nähe der Schussrichtung
+      let best = null, top = 0.985; for (const e of ars.alive()) { a.copy(ars.chest(e)).sub(pos); const l = a.length(), c = a.multiplyScalar(1 / l).dot(dir), need = l < 0.35 ? 0.95 : 0.985; if (l < 3 && c > need && c > top - (l < 0.35 ? 0.03 : 0)) { top = c; best = e; } }
+      if (best) at.copy(ars.chest(best)); else { const k = dir.y < -0.02 ? Math.min(3, (B.top - pos.y) / dir.y) : 2.2; at.copy(pos).addScaledVector(dir, k); }
+      side = -side; const mz = V(side * (g.kind === 'fireball' ? 0 : g.kind === 'laser' ? 0.077 : 0.012), -0.042, -0.07).applyAxisAngle(UP, yaw).add(pos); a.subVectors(at, mz).normalize();
+      if (g.kind === 'fireball') { ars.fireball(mz, a.clone(), g, dmg, P.src); u.burst = 0.25; } else ars.tracer(mz, at.clone(), g, dmg, P.src, best);
+      snd(g.sfx, null, 0.55); if (vr.active) vr.pulse(0.25, 20);
+    }
+
+    P.update = function (dt, time, run) {
+      if (S.base && S.base.craft && !P.on) {         // geparkt oder auf dem Heimweg
+        craft.visible = true; dockPos();
+        if (home < 1) {
+          home = Math.min(1, home + dt / 1.7); const e = home * home * (3 - 2 * home); a.copy(craft.position); craft.position.lerpVectors(from, dock, e); craft.position.y += Math.sin(e * Math.PI) * 0.18; a.subVectors(craft.position, a);
+          if (home < 0.9 && a.lengthSq() > 1e-8) craft.rotation.set(0, Math.atan2(a.x, a.z), 0); u.rest = false;
+        } else { craft.position.copy(dock); craft.rotation.set(0, skin.yaw, 0); u.rest = true; }
+        TK.poseUnit(skin.kind, craft.userData, u, dt, time);
+      } else if (!P.on) craft.visible = false;
+      if (!P.on) return;
+      t += dt;
+      if (!vr.active) { const k = o.player.keys, q = (n, m) => (k[n] ? 1 : 0) - (k[m] ? 1 : 0); input.x = q('KeyD', 'KeyA'); input.z = q('KeyS', 'KeyW'); input.y = q('Space', 'KeyC') || q('Space', 'ControlLeft'); yaw = o.player.yaw; if (k.ArrowLeft) o.player.yaw += 1.6 * dt; if (k.ArrowRight) o.player.yaw -= 1.6 * dt; }
+      else { turnV += (input.turn * Math.abs(input.turn) * K.turn * TK.settings.factor('turn') - turnV) * Math.min(1, dt * 7); yaw += turnV * dt; }
+      a.set(input.x * 0.7, 0, input.z).applyAxisAngle(UP, yaw).multiplyScalar(K.speed); a.y = input.y * K.speed * 0.6; vel.lerp(a, 1 - Math.exp(-dt * 3.2)); pos.addScaledVector(vel, dt);
+      // Grenzen: rund um den Tisch, über Burg und Türmen von allein höher
+      const w = table.cols * table.cell / 2, d = table.rows * table.cell / 2; pos.x = clamp(pos.x, table.x - w - 0.5, table.x + w + 0.45); pos.z = clamp(pos.z, table.z - d - 0.45, table.z + d + 0.5);
+      let low = 0.10; const c = B.castle.position; if (Math.abs(pos.x - c.x) < 0.42 && Math.abs(pos.z - c.z) < 0.62) low = 0.52; else for (const x of o.combat.towers) if (Math.hypot(x.pos.x - pos.x, x.pos.z - pos.z) < 0.14) low = Math.max(low, 0.30);
+      if (pos.y < B.top + low) { pos.y += (B.top + low - pos.y) * Math.min(1, dt * 7); vel.y = Math.max(0, vel.y); } pos.y = Math.min(pos.y, B.top + 1.15);
+      if (!vr.active) { o.camera.position.set(0, 0, 0); o.camera.rotation.set(o.player.pitch, 0, 0, 'YXZ'); }
+      place();
+      lean += ((-input.x * 0.16 - (vr.active ? input.turn * 0.12 : 0)) - lean) * Math.min(1, dt * 4); cp.rotation.set(0, yaw0, 0); if (parts.d) { parts.d.rotation.z = lean; parts.d.position.y = -1.12 + Math.sin(time * 4.2) * 0.02; TK.poseUnit('dragon', parts.d.userData, u, dt, time); } if (parts.ro) parts.ro.rotation.y += dt * 26;
+      u.burst = Math.max(0, u.burst - dt); cool -= dt; if (input.fire && run && cool <= 0) { cool = 1 / K.gun.rate; shoot(); }
+      sign.refresh(); if (TK.sound) TK.sound.hum('pilot', { dragon: 'wings', heli: 'rotor', jet: 'jethum' }[skin.kind], null, 0.5);
+    };
+    P.pos = pos; P.craft = craft; P.dispose = () => { P.leave(); if (cp) cp.traverse(m => { if (m.geometry) m.geometry.dispose(); }); };
   };
 })();
 
@@ -3148,7 +3533,7 @@ TK.disposeRoom = function (root) {
     let canTurn = true;
     const head = new THREE.Vector3(), fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), q = new THREE.Quaternion();
     const Y = new THREE.Vector3(0, 1, 0), mv = new THREE.Vector3(), target = new THREE.Vector3();
-    let lifting = false, turnV = 0, spawnZ = 0.6;
+    let lifting = false, lift = 0, turnV = 0, spawnZ = 0.6;
 
     // ---------- Schild mit Text (Canvas-Textur) ----------
     function board(pw, ph, w, h, order) {
@@ -3364,14 +3749,14 @@ TK.disposeRoom = function (root) {
     };
     // Gedrückt: liegt etwas Greifbares an der Hand, wird es genommen, sonst zielt der Laser
     function trigger(h, by) {
-      if (!vr.active || frames < 4 || state.mode !== 'play') return;
+      if (!vr.active || frames < 4 || state.mode !== 'play' || state.pilot) return;
       handPoint(h);
       if (h.grab) {                                  // Turm in der Hand und Zeigefinger gedrückt: schießen
         if (h.grab !== by && o.shoot(h.side)) { h.grab = null; vr.pulse(0.6, 50, h); }
         return;
       }
       if (activeHand !== h.side) { activeHand = h.side; attach(); }
-      if (o.grab(h.side, h.point) || o.grabFar(h.side)) { h.grab = by; vr.pulse(0.6, 40, h); return; }
+      if (o.grab(h.side, h.point, by) || o.grabFar(h.side, by)) { h.grab = by; vr.pulse(0.6, 40, h); return; }
       if (by === 'select') { vr.pulse(0.3, 25, h); o.use(); }
     }
     function release(h, by) {
@@ -3401,6 +3786,7 @@ TK.disposeRoom = function (root) {
       fwd.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(q));
     }
 
+    vr.recenter = () => { turnV = 0; lifting = false; readHead(); };
     vr.spawn = z => { spawnZ = z; turnV = 0; if (vr.active) frames = 0; };
     vr.roomChanged = () => { if (vr.active) shadowSize(1024); else drawStats = null; };
     vr.dropAll = () => { for (const h of hands) h.grab = h.poke = h.near = null; hint.mesh.visible = false; hintText = ''; };
@@ -3413,6 +3799,7 @@ TK.disposeRoom = function (root) {
       if (frames === 4) {                            // Startplatz vor dem Tisch, Blick zum Regal
         turn(-Math.atan2(-fwd.x, -fwd.z));
         rig.position.x -= head.x; rig.position.z += spawnZ - head.z;
+        lift = camera.position.y < 1.5 ? 1.65 - camera.position.y : 0;      // im Sitzen auf Stehhöhe anheben
         readHead();
       }
       for (const h of hands) {
@@ -3422,7 +3809,9 @@ TK.disposeRoom = function (root) {
         const down = gp.buttons.map(b => b.pressed);
         const hit = i => down[i] && h.prev.length && !h.prev[i];
         if (vr.visible) {
-          if (state.mode === 'play') {
+          if (state.mode === 'play' && state.pilot) {
+            o.pilot(h.side, ax, ay, down[0]); if (hit(5)) o.eject(); if (hit(4)) (h.side === 'left' ? o.freeze : o.wave)();
+          } else if (state.mode === 'play') {
             if (h.side === 'left') {
               if (Math.hypot(ax, ay) > 0.15) {
                 const yaw = Math.atan2(-fwd.x, -fwd.z);
@@ -3453,7 +3842,10 @@ TK.disposeRoom = function (root) {
         }
         h.prev = down;
       }
-      rig.position.y = TK.settings.factor('pose') + TK.settings.height; readHead();   // Sitzen fest erhöht, dazu die eingestellte Höhe
+      if (state.pilot) {                               // im Cockpit: keine Schilder, Laser zum Zielen
+        for (const m of [hint, note, stats]) m.mesh.visible = false; dot.visible = false; laser.visible = true; laser.scale.z = 30; return;
+      }
+      rig.position.y = TK.settings.factor('pose') * lift + TK.settings.height; readHead();   // Sitzen fest erhöht, dazu die eingestellte Höhe
       updatePalm(dt);
       let busy = false;
       for (const h of hands) if (h.src && state.mode === 'play') {
@@ -3851,7 +4243,7 @@ TK.disposeRoom = function (root) {
   }
   if (TK.setEra) {
     MD.ritter = MD.knight; MD.burg = MD.castle; for (const k of ['archer', 'cannon', 'frost']) TK.TOWER_SKINS.mittelalter[k].model = MD[k];
-    Object.assign(TK.TOWER_SKINS.mittelalter.siege, { model: ballista }); TK.TOWER_SKINS.mittelalter.arcane.model = mageTower; Object.assign(TK.TOWER_SKINS.mittelalter.flyer, { model: dragonTower, unit: dragon });
+    Object.assign(TK.TOWER_SKINS.mittelalter.siege, { model: ballista }); TK.TOWER_SKINS.mittelalter.arcane.model = mageTower; Object.assign(TK.TOWER_SKINS.mittelalter.flyer, { model: dragonTower, unit: dragon }); TK.TOWER_SKINS.mittelalter.craft.unit = dragon;
     const niceGate = MD.gate; MD.gate = () => era.nice ? niceGate() : era.id === 'gegenwart' ? checkpoint() : era.id === 'zukunft' ? portal() : oldGate();
     const old = TK.setEra; TK.setEra = function (id) { old.call(this, id); resetRoom(id || null); };
   }
@@ -4072,7 +4464,7 @@ TK.disposeRoom = function (root) {
   const FX = VIS.fx = (() => {
     const N = 900, geo = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1); geo.index = q.index; geo.setAttribute('position', q.attributes.position); geo.setAttribute('uv', q.attributes.uv); const A = { p: new Float32Array(N * 4), c: new Float32Array(N * 4), k: new Float32Array(N * 2) }; for (const [n, a, s] of [['ip', A.p, 4], ['ic', A.c, 4], ['ik', A.k, 2]]) { const b = new THREE.InstancedBufferAttribute(a, s); b.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(n, b); } geo.instanceCount = 0;
     // ein Zeichenaufruf für Rauch und Glut: k.x 0 = Rauch (deckend), 1 = Glut (leuchtend)
-    const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { t: { value: soft } }, vertexShader: 'attribute vec4 ip,ic; attribute vec2 ik; varying vec2 u; varying vec4 c; varying float g; void main(){ u=vec2(uv.x*.5+(1.-ik.x)*.5,uv.y); c=ic; g=ik.x; vec4 m=modelViewMatrix*vec4(ip.xyz,1.); float a=ik.y; vec2 q=position.xy*ip.w; q=vec2(q.x*cos(a)-q.y*sin(a),q.x*sin(a)+q.y*cos(a)); m.xy+=q; gl_Position=projectionMatrix*m; }', fragmentShader: 'uniform sampler2D t; varying vec2 u; varying vec4 c; varying float g; void main(){ float a=texture2D(t,u).a*c.a; gl_FragColor=vec4(c.rgb*a,a*(1.-g)); }' });
+    const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { t: { value: soft } }, vertexShader: 'attribute vec4 ip,ic; attribute vec2 ik; varying vec2 u; varying vec4 c; varying float g; void main(){ u=vec2(uv.x*.5+(1.-ik.x)*.5,uv.y); c=ic; g=ik.x; vec4 m=modelViewMatrix*vec4(ip.xyz,1.); float a=ik.y; vec2 q=position.xy*ip.w*length(modelViewMatrix[0].xyz); q=vec2(q.x*cos(a)-q.y*sin(a),q.x*sin(a)+q.y*cos(a)); m.xy+=q; gl_Position=projectionMatrix*m; }', fragmentShader: 'uniform sampler2D t; varying vec2 u; varying vec4 c; varying float g; void main(){ float a=texture2D(t,u).a*c.a; gl_FragColor=vec4(c.rgb*a,a*(1.-g)); }' });
     const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 6; mesh.userData.live = 1; const L = [], cc = new THREE.Color();
     return { mesh, L, add(p, v, o) { if (L.length >= N) L.shift(); cc.set(o.color ?? 0xffffff); L.push({ x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, r: cc.r * (o.gain || 1), g: cc.g * (o.gain || 1), b: cc.b * (o.gain || 1), a: o.alpha ?? 1, s: o.size, grow: o.grow || 0, t: o.life, m: o.life, gy: o.gravity || 0, drag: o.drag || 0, glow: o.glow ? 1 : 0, rot: rnd() * 6, floor: o.floor }); },
       step(dt) { let n = 0; for (let i = L.length - 1; i >= 0; i--) if ((L[i].t -= dt) <= 0) L.splice(i, 1); for (const e of L) { const f = e.t / e.m, d = Math.exp(-e.drag * dt); e.vy -= e.gy * dt; e.vx *= d; e.vy *= d; e.vz *= d; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt; if (e.floor && e.y < B.top + .002) { e.y = B.top + .002; e.vy *= -.35; e.vx *= .6; e.vz *= .6; } const k = n * 4; A.p[k] = e.x; A.p[k + 1] = e.y; A.p[k + 2] = e.z; A.p[k + 3] = e.s * (1 + e.grow * (1 - f)); A.c[k] = e.r; A.c[k + 1] = e.g; A.c[k + 2] = e.b; A.c[k + 3] = e.a * Math.min(1, f * 2.2) * Math.min(1, (1 - f) * 9 + e.glow); A.k[n * 2] = e.glow; A.k[n * 2 + 1] = e.rot; n++; } geo.instanceCount = n; for (const k of ['ip', 'ic', 'ik']) geo.attributes[k].needsUpdate = true; } };
@@ -4098,6 +4490,8 @@ TK.disposeRoom = function (root) {
       else if (kind === 'muzzle') { FX.add(p, V(), { ...hot(color), size: r * 1.5, life: .11 }); if (r >= .1) for (let i = 0; i < 7; i++) FX.add(p, V(rr(-.08, .08), rr(.15, .5), rr(-.08, .08)), { color: 0x9a9084, size: rr(.03, .06), grow: 1.8, life: rr(.6, 1.2), drag: 3, alpha: .5 }); }
       else if (kind === 'spark') { FX.add(p, V(), { ...hot(color), size: r, life: .10 }); VIS.sparks(vv.copy(p), 4, color, .45, .007); }
       else if (kind === 'gun') { FX.add(p, V(), { color: 0xffc860, gain: 3, size: .035, life: .05, glow: 1 }); VIS.dust(vv.copy(to), 2, 0xb0a080, .02, .1); }
+      else if (kind === 'heal') { for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; FX.add(vv.set(p.x + Math.cos(a) * r * .5, p.y + .02, p.z + Math.sin(a) * r * .5), V(0, .16, 0), { ...hot(color), size: .016, life: .8 }); } }
+      else if (kind === 'level') { for (let i = 0; i < 26; i++) { const a = i / 26 * 12.566; FX.add(vv.set(p.x + Math.cos(a) * .07, p.y + i * .004, p.z + Math.sin(a) * .07), V(0, rr(.12, .3), 0), { ...hot(color), size: rr(.012, .022), life: rr(.5, 1) }); } FX.add(vv.set(p.x, p.y + .1, p.z), V(), { ...hot(color), size: .30, life: .2 }); }
       else if (kind === 'rail') { for (let i = 0; i < 22; i++) FX.add(vv.lerpVectors(p, to, i / 21), dirR(.05), { ...hot(color), size: rr(.012, .026), life: rr(.35, .8), drag: 2 }); FX.add(p, V(), { ...hot(color), size: .20, life: .16 }); boom.color.set(color); boom.position.copy(p); boom.intensity = 4; }
       else if (kind === 'strike') { for (let i = 0; i < 26; i++) { const a = i / 26 * 6.283; FX.add(vv.set(p.x, p.y + .01, p.z), V(Math.cos(a) * r * 2.2, .04, Math.sin(a) * r * 2.2), { ...hot(color), size: .032, life: .36, drag: 3 }); } for (let i = 0; i < 10; i++) FX.add(vv.set(p.x + rr(-.02, .02), p.y + rr(.05, 1.1), p.z + rr(-.02, .02)), V(0, .3, 0), { ...hot(color), size: rr(.015, .035), life: rr(.3, .6) }); }
       else if (kind === 'flame') { const n = Math.max(1, Math.round(r * 95)), d = V().subVectors(to, p); for (let i = 0; i < n; i++) { const q = d.clone().multiplyScalar(rr(2.0, 2.9)).add(dirR(.16, .1)); FX.add(p, q, { color: [0xffd070, 0xff8a22, 0xff4a10][i % 3], gain: 2.4, size: rr(.014, .026), grow: 3.6, life: rr(.26, .40), glow: 1 }); } if (rnd() < r * 22) FX.add(vv.set(to.x + rr(-.08, .08), to.y + .03, to.z + rr(-.08, .08)), V(0, .18, 0), { color: 0x2e2925, size: .04, grow: 2.2, life: 1, alpha: .5 }); boom.color.set(0xff8a35); boom.position.copy(to).y += .15; boom.intensity = Math.max(boom.intensity, 2.6); }
@@ -4108,12 +4502,12 @@ TK.disposeRoom = function (root) {
     const ownShot = (s, dt) => {                                          // Aussehen und Spur der Geschosse aus arsenal.js
       if (!seen.has(s)) { seen.add(s); const h = NEW[s.kind]; if (h) { s.m.geometry = h.geometry; s.m.material = h.material; s.m.castShadow = true; s.m.scale.setScalar(SC * 1.2); } if (s.m.material === paintMat && !s.m.geometry.attributes.pbr) s.m.material = new THREE.MeshBasicMaterial({ color: s.t.def.shot }); }
       s.tr = (s.tr || 0) + dt; if (s.tr < .016) return; s.tr = 0; const c = s.t.def.shot, p = s.m.position;
-      if (s.kind === 'bolt') FX.add(p, V(), { color: 0xffffff, size: .010, life: .16, alpha: .5 }); else if (era.id === 'gegenwart') { FX.add(p, dirR(.03), { color: 0xa8a29a, size: .018, grow: 2, life: .7, alpha: .45 }); if (s.kind === 'rocket') FX.add(p, V(), { color: 0xffa040, gain: 3, size: .024, life: .08, glow: 1 }); } else FX.add(p, dirR(.03), { ...hot(c), size: s.kind === 'shell' ? .040 : .026, life: .34 });
+      if (s.kind === 'fireball') { FX.add(p, dirR(.05), { color: rnd() < .5 ? 0xffc050 : 0xff6a18, gain: 2.6, size: .042, life: .22, glow: 1 }); if (rnd() < .4) FX.add(p, dirR(.03), { color: 0x3a322c, size: .02, grow: 2, life: .5, alpha: .35 }); } else if (s.kind === 'bolt') FX.add(p, V(), { color: 0xffffff, size: .010, life: .16, alpha: .5 }); else if (era.id === 'gegenwart') { FX.add(p, dirR(.03), { color: 0xa8a29a, size: .018, grow: 2, life: .7, alpha: .45 }); if (s.kind === 'rocket') FX.add(p, V(), { color: 0xffa040, gain: 3, size: .024, life: .08, glow: 1 }); } else FX.add(p, dirR(.03), { ...hot(c), size: s.kind === 'shell' ? .040 : .026, life: .34 });
     };
     const settle = (t, p) => { t.born = 0; VIS.dust(vv.set(p.x, p.y + .01, p.z), 14, 0xc4ad8a, .040, .34); };
     if (this.place) { const pl = this.place, li = this.lift; this.place = function (t, ...a) { const v = pl.call(this, t, ...a); settle(t, t.pos); return v; }; this.lift = function (t) { t.born = 1; t.mesh.scale.setScalar(t.mesh.userData.base || SC); return li.call(this, t); }; }
     const base = this.addTower; if (base) this.addTower = function (type, c, r) { const t = base.call(this, type, c, r); if (t && t.mesh) { t.born = 0; t.mesh.rotation.y = Math.floor(rnd() * 4) * PI / 2; VIS.dust(vv.set(t.pos.x, t.pos.y + .01, t.pos.z), 16, 0xc4ad8a, .045, .38); } return t; };
-    const baseD = this.damage; this.damage = function (e, dmg) { const dead = e.dead; baseD.call(this, e, dmg); e.hitT = .13; if (!dead && e.dead && !e.reached) { VIS.coins(e.pos, Math.max(2, Math.round((e.def.reward || 4) / 2))); VIS.dust(vv.copy(e.pos).setY(e.pos.y + .04), 9, 0xd8cdb8, .04, .2); VIS.sparks(vv, 6, 0xffe2a0, .5, .008); } };
+    const baseD = this.damage; this.damage = function (e, dmg, src) { const dead = e.dead; baseD.call(this, e, dmg, src); e.hitT = .13; if (!dead && e.dead && !e.reached) { VIS.coins(e.pos, Math.max(2, Math.round((e.def.reward || 4) / 2))); VIS.dust(vv.copy(e.pos).setY(e.pos.y + .04), 9, 0xd8cdb8, .04, .2); VIS.sparks(vv, 6, 0xffe2a0, .5, .008); } };
     const baseU = this.update; this.update = function (dt, time, cam) {
       baseU.call(this, dt, time, cam); wind.value = time;
       for (const s of this.shots) { if (s.own) { ownShot(s, dt); continue; } const kind = s.t.def.projectile, tone = era.nice ? 0 : s.t.def.shot; if (!seen.has(s)) { seen.add(s); const h = era.nice && SH[kind]; if (h) { s.m.geometry = h.geometry; s.m.material = h.material; s.m.castShadow = true; s.m.scale.setScalar(SC * 1.25); } s.kind = kind; s.t.kick = 1; const m = V().subVectors(s.last, s.m.position).normalize(); if (kind === 'ball') { const p = s.m.position.clone().addScaledVector(m, .05); FX.add(p, V(), { color: 0xffc46a, gain: 3, size: .12, life: .09, glow: 1 }); for (let i = 0; i < 7; i++) FX.add(p, m.clone().multiplyScalar(rr(.1, .5)).add(dirR(.08)), { color: 0x9a9084, size: rr(.03, .055), grow: 1.8, life: rr(.5, 1.1), drag: 3.4, alpha: .55 }); boom.position.copy(p); boom.intensity = 2.2; } else if (kind === 'ice') FX.add(s.m.position, V(), { color: 0x8fe2ff, gain: 2, size: .11, life: .14, glow: 1 }); }
@@ -4203,7 +4597,7 @@ TK.disposeRoom = function (root) {
   // level = null in der Eingangshalle, next = gewählte Welle, cleared = höchste geschaffte Welle in diesem Spiel,
   // slots = erlaubte Türme auf dem Tisch, page = aufgeschlagene Anleitungsseite
   const S = TK.state = { gold: 0, hp: 0, wave: 0, next: 1, cleared: 0, active: false, queue: [], timer: 0, speed: 1, goldMul: 1,
-    level: null, diff: 0, won: false, slots: TK.SLOTS.start, placed: 0, frozen: false, over: false, page: null, mode: 'title', mouseCarry: null };
+    level: null, diff: 0, won: false, base: {}, pilot: false, auto: 0, strikeT: 0, slots: TK.SLOTS.start, placed: 0, frozen: false, over: false, page: null, mode: 'title', mouseCarry: null };
   TK.slotPrice = () => S.slots >= TK.SLOTS.max ? 'ausgebaut' : TK.SLOTS.cost(S.slots) + ' Gold';
 
   // ---------- Renderer & Szene ----------
@@ -4223,7 +4617,7 @@ TK.disposeRoom = function (root) {
   // ---------- Räume: Eingangshalle oder Levelraum ----------
   const NO_SHELF = { slots: [], hitMeshes: [] };
   const NO_COMBAT = { all: [], towers: [], enemies: [], update() {}, clear() {}, puff() {} };
-  let roomG = null, world, shelf = NO_SHELF, house, combat = NO_COMBAT, wild = null, hitMeshes = [];
+  let roomG = null, world, shelf = NO_SHELF, house, combat = NO_COMBAT, wild = null, menu = null, pilot = null, hitMeshes = [];
   const player = new TK.Player(camera);
   const act = {
     wave: () => startWave(), prev: () => chooseWave(-1), next: () => chooseWave(1), speed: () => toggleSpeed(), freeze: () => freeze(),
@@ -4243,6 +4637,7 @@ TK.disposeRoom = function (root) {
   function loadRoom(level, diff = 0) {
     for (const k in carries) { if (carries[k].item) carries[k].item.held = false; delete carries[k]; }
     S.mouseCarry = null; showMouseCarry(null); vr.dropAll();
+    if (pilot) pilot.dispose(); pilot = menu = null;
     if (roomG) TK.disposeRoom(roomG);
     lastUi = lastSlot = hover = null; bench.fill(null);
     S.level = level; S.diff = diff; S.page = null;
@@ -4264,6 +4659,7 @@ TK.disposeRoom = function (root) {
           updateHud();
         },
       });
+      menu = new TK.Menu(roomG); pilot = new TK.Pilot({ scene, room: roomG, camera, rig, player, state: S, vr, combat, era: level.era });
       wild = new TK.Wildlife(roomG, level.era, level.scenery || {});
       player.setRoom([...world.colliders, shelf.collider], world.tableRects);
     } else {
@@ -4272,6 +4668,11 @@ TK.disposeRoom = function (root) {
       player.setRoom(world.colliders, []);
     }
     hitMeshes = [...shelf.hitMeshes, ...house.hits];
+    if (level) {                                 // Basis auf dem Tisch ist anklickbar
+      const K = level.castle, h = new THREE.Mesh(new THREE.BoxGeometry((K.c1 - K.c0 + 1) * B.cell, 0.3, (K.r1 - K.r0 + 1) * B.cell), new THREE.MeshBasicMaterial({ visible: false }));
+      h.position.copy(B.castle.position); h.position.y += 0.15; roomG.add(h); hitMeshes.push(h);
+      h.userData.ui = { hint: () => `${act.era().base}: ausbauen, Flieger, Notschlag  [Klick: Menü]`, use: () => openBase() };
+    }
     applySetting('shadow'); vr.roomChanged(); if (TK.sound) TK.sound.room(level ? level.era : null);
     player.pos.set(0, 0, level ? 2.9 : 1.2); player.yaw = 0; player.pitch = level ? -0.35 : 0.02;
     vr.spawn(level ? 2.45 : 0.6);
@@ -4300,12 +4701,13 @@ TK.disposeRoom = function (root) {
     renderer, scene, camera, rig, player, spot: () => world.spot, state: S,
     use: () => { if (!fading) { updateHover(); useAction(); } },
     wave: () => startWave(), speed: () => toggleSpeed(), freeze: () => freeze(),
-    shoot: hand => shoot(hand), grabFar: hand => grabFar(hand),
+    shoot: hand => shoot(hand), grabFar: (hand, by) => grabFar(hand, by),
     near: p => { const t = nearest(p); return t && (t.tower || t.item); },
-    grab: (hand, p) => grab(hand, p), carry: (hand, p, dt) => moveCarry(hand, p, dt), release: (hand, p) => letGo(hand, p),
+    pilot: (...x) => pilot && pilot.stick(...x), eject: () => eject(),
+    grab: (hand, p, by) => grab(hand, p, by), carry: (hand, p, dt) => moveCarry(hand, p, dt), release: (hand, p) => letGo(hand, p),
     poke: p => pokeButton(p),
-    onStart: () => { if (document.pointerLockElement) document.exitPointerLock(); mouseDrop(null); resume(); if (TK.sound) TK.sound.unlock(); },
-    onEnd: () => { resize(); showPanel('pause'); },
+    onStart: () => { if (pilot) pilot.leave(); if (document.pointerLockElement) document.exitPointerLock(); mouseDrop(null); resume(); if (TK.sound) TK.sound.unlock(); },
+    onEnd: () => { if (pilot) pilot.leave(); resize(); showPanel('pause'); },
   });
 
   // Spielstand: wird zwischen den Wellen gespeichert
@@ -4313,34 +4715,37 @@ TK.disposeRoom = function (root) {
     if (!S.level || S.over) return;
     SET.setRun(S.level.id, S.diff, !S.cleared && !combat.all.length ? null : {
       gold: S.gold, hp: S.hp, next: S.next, cleared: S.cleared, slots: S.slots,
-      towers: combat.towers.map(t => [t.type, t.c, t.r]),
-      bench: combat.all.filter(t => !t.placed).map(t => t.type),
+      towers: combat.towers.map(t => [t.type, t.c, t.r, ...grade(t)]), base: { ...S.base },
+      bench: combat.all.filter(t => !t.placed).map(t => [t.type, ...grade(t)]),
     });
   }
+  const grade = t => [t.lvl, t.mast, t.aim, t.spent];
+  function regrade(t, [lvl, mast, aim, spent]) { if (!lvl) return t; Object.assign(t, { lvl, mast, aim: aim || 0, spent: spent || t.spent }); combat.retune(t); return t; }
   function newGame(run) {
+    if (pilot) pilot.leave(); if (menu) menu.close();
     for (const k in carries) if (carries[k].t) delete carries[k];
     S.mouseCarry = null; showMouseCarry(null);
     combat.clear(); bench.fill(null);
     const d = TK.DIFFS[S.diff];
     Object.assign(S, { gold: d.startGold, goldMul: d.gold, hp: CFG.game.castleHP, wave: 0, next: 1, cleared: 0, active: false, queue: [], timer: 0,
-      slots: TK.SLOTS.start, frozen: false, over: false, won: false });
+      slots: TK.SLOTS.start, frozen: false, over: false, won: false, base: { craft: false, treasury: 0, strike: false, auto: false, repairs: 0 }, auto: 0, strikeT: 0 });
     if (run) {
-      Object.assign(S, { gold: run.gold, hp: run.hp, next: run.next, cleared: run.cleared, slots: run.slots, wave: run.cleared });
-      for (const [type, c, r] of run.towers) if (TK.TOWERS[type] && B.canBuild(c, r)) combat.place(combat.makeTower(type), c, r);
-      run.bench.slice(0, bench.length).forEach((type, i) => { const t = combat.makeTower(type); bench[i] = t; house.benchPos(i, t.mesh.position); });
+      Object.assign(S, { gold: run.gold, hp: run.hp, next: run.next, cleared: run.cleared, slots: run.slots, wave: run.cleared }); Object.assign(S.base, run.base);
+      for (const [type, c, r, ...g] of run.towers) if (TK.TOWERS[type] && B.canBuild(c, r)) combat.place(regrade(combat.makeTower(type), g), c, r);
+      run.bench.slice(0, bench.length).forEach((x, i) => { const [type, ...g] = [].concat(x), t = regrade(combat.makeTower(type), g); bench[i] = t; house.benchPos(i, t.mesh.position); });
       toast(`Weiter bei Welle ${S.next}.`);
     } else SET.setRun(S.level.id, S.diff, null);
     updateHud();
   }
 
   // ---------- Wellen ----------
-  function startWave() {
-    if (!S.level || fading) return;
+  function startWave(now) {
+    if (!S.level || (fading && now !== true)) return;
     if (S.over) { newGame(); return toast('Neues Spiel!'); }
     if (S.active) return nope('Die Welle läuft noch!');
     saveRun();
     S.wave = S.next; S.active = true; S.timer = 0.5; S.frozen = false;
-    S.goldMul = TK.DIFFS[S.diff].gold * (S.wave <= S.cleared ? 0.5 : 1);      // Wiederholen bringt halbes Gold
+    S.auto = 0; S.goldMul = TK.DIFFS[S.diff].gold * (S.wave <= S.cleared ? 0.5 : 1) * (1 + TK.BASE.treasuryGain * S.base.treasury);      // Wiederholen bringt halbes Gold
     S.queue = TK.makeWave(S.wave, TK.DIFFS[S.diff]);
     banner('Welle ' + S.wave); snd('wave');
     updateHud();
@@ -4357,18 +4762,23 @@ TK.disposeRoom = function (root) {
       S.timer -= dt;
       if (S.timer <= 0) {
         const n = S.queue.shift();
-        combat.spawn(n.type, n.hpMul);
+        combat.spawn(n.type, n.hpMul); if (n.type === 'boss') { snd('boss'); banner(TK.ENEMIES.boss.name + '!'); }
         S.timer = n.delay;
       }
     } else if (!combat.enemies.length && S.hp > 0) {
       S.active = false;
       const bonus = Math.round((20 + S.wave * 5) * (S.wave <= S.cleared ? 0.5 : 1));
-      S.gold += bonus;
+      const zins = Math.min(TK.BASE.interestMax, Math.floor(S.gold * TK.BASE.interest)); S.gold += bonus + zins;
       S.cleared = Math.max(S.cleared, S.wave); S.next = Math.min(TK.WAVES, S.wave + 1);
       if (S.wave === TK.WAVES) win();
-      else { snd('wavedone'); toast(`Welle ${S.wave} geschafft! +${bonus} Gold`); saveRun(); }
-      updateHud();
+      else { snd('wavedone'); toast(`Welle ${S.wave} geschafft! +${bonus} Gold, +${zins} Zinsen`); if (S.base.auto) S.auto = TK.BASE.autoPause; saveRun(); }
+      updateHud(); if (S.pilot) eject();            // Einsatz gilt für eine Welle
     }
+  }
+  // Automatik und Ladezeit des Notschlags
+  function updateBase(dt) {
+    if (S.strikeT > 0) S.strikeT = Math.max(0, S.strikeT - dt);
+    if (S.auto > 0 && !S.active && !S.over && (S.auto -= dt) <= 0) startWave();
   }
   function win() {
     S.over = S.won = true;
@@ -4376,12 +4786,12 @@ TK.disposeRoom = function (root) {
     const n = TK.DIFFS[S.diff + 1];
     banner('Geschafft!'); snd('win'); if (n) setTimeout(() => toast(`„${n.name}“ ist jetzt freigeschaltet.`), 2300);
   }
-  function toggleSpeed() { if (!S.level) return; S.speed = S.speed === 1 ? 2 : 1; snd('click'); toast('Tempo x' + S.speed); updateHud(); }
+  function toggleSpeed() { if (!S.level) return; S.speed = S.speed % 3 + 1; snd('click'); toast('Tempo x' + S.speed); updateHud(); }
   function freeze() { if (S.over || !S.level) return; S.frozen = !S.frozen; snd(S.frozen ? 'pause' : 'resume'); toast(S.frozen ? 'Pause' : 'Weiter geht’s!'); updateHud(); }
   function gameOver() {
     S.over = true; S.active = false; S.queue = [];
     SET.setRun(S.level.id, S.diff, null);
-    banner('Niederlage'); snd('lose');
+    if (S.pilot) eject(); banner('Niederlage'); snd('lose');
   }
 
   // ---------- Kaufen ----------
@@ -4408,6 +4818,67 @@ TK.disposeRoom = function (root) {
     S.gold -= cost; S.slots++;
     snd('slot'); toast(`Du darfst jetzt ${S.slots} Türme aufstellen.`); vr.pulse(0.6, 60);
     updateHud();
+  }
+
+  // ---------- Menü eines Turms: aufwerten, Ziel, umstellen, verkaufen ----------
+  const num = v => (Math.round(v * 100) / 100).toString().replace('.', ',');
+  function openTower(t) {
+    menu.open(t.pos, 0.30, () => {
+      if (!t.placed) return null;
+      const d = t.def, cost = TK.upCost(t), base = TK.TOWERS[t.type], b = [];
+      const upTo = (lvl, mast, label, sub, hint, tone) => b.push({ label, sub: `${sub}${cost} Gold`, tone, off: S.gold < cost || S.over, hint, use: () => upgrade(t, lvl, mast, cost) });
+      if (cost != null && t.lvl < 3) { const n = TK.towerStats(t.type, t.lvl + 1); upTo(t.lvl + 1, null, `Stufe ${t.lvl + 1}`, `Schaden ${num(d.dmg)} → ${num(n.dmg)}, `, 'Mehr Schaden, Tempo und Reichweite', 'green'); }
+      else if (cost != null) TK.MASTERY[t.type].forEach((m, i) => upTo(3, i, m.name, '', `${m.name}: ${m.desc}`, i ? 'blue' : 'pink'));
+      if (t.type !== 'flyer') b.push({ label: 'Ziel: ' + TK.AIMS[t.aim], sub: 'auf wen zuerst schießen', tone: 'blue', hint: 'Reihenfolge der Ziele ändern', use: () => { t.aim = (t.aim + 1) % TK.AIMS.length; snd('click'); } });
+      if (!vr.active) b.push({ label: 'Umstellen', sub: S.active ? 'nur zwischen den Wellen' : 'in die Hand nehmen', off: S.active, tone: 'grey', use: () => { if (S.active) return nope('Umstellen geht nur zwischen den Wellen.'); menu.close(); mouseTake(t); } });
+      b.push({ label: 'Verkaufen', sub: `+${act.sellValue(t)} Gold`, tone: 'red', hint: 'Du bekommst 70 % von allem zurück, was du bezahlt hast', use: () => { const v = act.sellValue(t); S.gold += v; combat.puff(t.pos, 0xd9b23a, 12); snd('sell', t.pos); combat.destroy(t); menu.close(); toast(`Verkauft: +${v} Gold`); updateHud(); } });
+      const m = t.mast != null ? TK.MASTERY[t.type][t.mast] : null;
+      return { title: `${base.name} ${'★'.repeat(t.lvl)}${m ? ' ' + m.name : ''}`, buttons: b, lines: [
+        `Schaden ${num(d.dmg)}   ·   ${num(d.rate)} pro Sekunde   ·   ${d.range > 4 ? 'ganzer Tisch' : 'Reichweite ' + num(d.range / B.cell) + ' Felder'}`,
+        m ? `${m.name}: ${m.desc}` : t.lvl === 3 ? TK.MASTERY[t.type].map(x => `${x.name}: ${x.desc}`).join('   ·   ') : base.desc,
+        `Besiegt: ${t.kills}   ·   Schaden bisher: ${Math.round(t.done)}`] };
+    });
+  }
+  function upgrade(t, lvl, mast, cost) {
+    if (S.gold < cost) return nope('Nicht genug Gold.');
+    S.gold -= cost; t.spent += cost; t.lvl = lvl; t.mast = mast; combat.retune(t); combat.fx('level', t.pos, 0.1, mast != null ? 0xff8ae0 : 0xffd860);
+    snd(mast != null ? 'master' : 'upgrade', t.pos); vr.pulse(0.6, 70); updateHud(); if (!S.active) saveRun();
+  }
+
+  // ---------- Menü der Basis ----------
+  function openBase() {
+    const X = TK.BASE;
+    menu.open(B.castle.position, 0.42, () => {
+      const b = [], s = S.base, dragon = pilot.name === 'Drache';
+      const buy = (label, sub, cost, hint, tone, fn) => b.push({ label, sub: `${sub}${cost} Gold`, tone, off: S.gold < cost || S.over, hint, use: () => { if (S.gold < cost) return nope('Nicht genug Gold.'); S.gold -= cost; fn(); snd('upgrade', B.castle.position); vr.pulse(0.6, 70); updateHud(); if (!S.active) saveRun(); } });
+      if (!s.craft) buy(`${pilot.name}${dragon ? 'n' : ''} kaufen`, 'selbst fliegen, ', X.craft, 'Einsteigen, über das Feld fliegen und selbst schießen', 'green', () => { s.craft = true; });
+      else b.push({ label: dragon ? 'Drachen reiten' : 'Einsteigen', sub: S.active ? 'für diese Welle' : `startet Welle ${S.next}`, tone: 'green', off: S.over, hint: `${pilot.name}: für diese Welle selbst fliegen, aussteigen geht jederzeit`, use: () => board() });
+      if (!s.strike) buy('Notschlag', 'Angriff von oben, ', X.strike, 'Trifft auf Knopfdruck die dichteste Gruppe', 'blue', () => { s.strike = true; S.strikeT = 0; });
+      else b.push({ label: 'Notschlag!', sub: S.strikeT > 0 ? `lädt noch ${Math.ceil(S.strikeT)} s` : S.active ? 'bereit' : 'nur während einer Welle', off: S.strikeT > 0 || !S.active, tone: 'red', hint: 'Trifft die dichteste Gruppe von Gegnern', use: () => strike() });
+      if (s.treasury < X.treasury.length) buy(`Schatzkammer ${s.treasury + 1}`, `+${Math.round(X.treasuryGain * 100)} % Gold, `, X.treasury[s.treasury], 'Mehr Gold für jeden besiegten Gegner', 'gold', () => { s.treasury++; });
+      else b.push({ label: 'Schatzkammer voll', sub: `+${Math.round(X.treasuryGain * 300)} % Gold`, off: true, use() {} });
+      if (S.hp >= CFG.game.castleHP) b.push({ label: 'Reparieren', sub: 'nichts beschädigt', off: true, use() {} });
+      else buy('Reparieren', `+${X.repairHp} Leben, `, X.repair(s.repairs || 0), 'Stellt Leben der Basis wieder her', 'gold', () => { s.repairs = (s.repairs || 0) + 1; S.hp = Math.min(CFG.game.castleHP, S.hp + X.repairHp); });
+      b.push({ label: 'Automatik: ' + (s.auto ? 'an' : 'aus'), sub: 'nächste Welle startet von allein', tone: 'grey', hint: 'Wellen automatisch starten', use: () => { s.auto = !s.auto; S.auto = s.auto && !S.active && S.cleared ? X.autoPause : 0; snd('click'); } });
+      return { title: `${act.era().base}: ${S.hp} von ${CFG.game.castleHP} Leben`, buttons: b, lines: [`Gold ${S.gold}   ·   Zinsen am Wellenende: ${Math.round(X.interest * 100)} %, höchstens ${X.interestMax}`] };
+    });
+  }
+  function strike() {
+    if (!S.base.strike || S.strikeT > 0 || !S.active) return nope('Der Notschlag ist noch nicht bereit.');
+    const color = { mittelalter: 0xff8a2a, gegenwart: 0xffd070, zukunft: 0x4fe0ff }[S.level.era];
+    if (combat.arsenal.strike(26 * TK.hpCurve(S.wave) * TK.DIFFS[S.diff].hp, color)) S.strikeT = TK.BASE.strikeTime;
+  }
+
+  // ---------- selbst fliegen (pilot.js) ----------
+  function board() {
+    if (S.over || fading || S.pilot || !S.base.craft) return;
+    if (carries.left || carries.right || carries.mouse) return nope('Stell erst den Turm ab.');
+    menu.close(); snd('portal');
+    fade(() => { pilot.enter(); if (!S.active) startWave(true); if (!vr.active) toast('W A S D fliegen, Leertaste und C hoch und runter, Maus zielen und schießen, E aussteigen'); });
+  }
+  function eject() {                             // jederzeit, der Flieger kehrt allein zur Basis zurück
+    if (!S.pilot || fading) return;
+    snd('eject'); fade(() => { if (!pilot) return; pilot.leave(); vr.recenter(); updateHud(); });
   }
 
   // ---------- Türme bewegen ----------
@@ -4477,17 +4948,19 @@ TK.disposeRoom = function (root) {
     }
     return best;
   }
-  function grab(hand, p) {
+  function grab(hand, p, by) {
     const n = nearest(p); if (!n) return false;
+    if (by === 'select' && n.tower && n.tower.placed) return false;      // Zeigefinger am stehenden Turm öffnet das Menü
     if (n.item) { n.item.held = true; carries[hand] = { item: n.item }; return true; }
     const c = lift(n.tower); if (!c) return false;
     c.off = n.tower.mesh.position.clone().sub(p);
     carries[hand] = c; return true;
   }
-  function grabFar(hand) {                       // Turm mit dem Laser in die Hand holen
+  function grabFar(hand, by) {                       // Turm mit dem Laser in die Hand holen
     if (!S.level || !vr.aim(ray, hand)) return false;
-    const h = ray.intersectObjects([...hitMeshes, ...combat.all.filter(t => !t.hidden && !t.fly).map(t => t.hit)], false)[0];
-    const t = h && h.object.userData.tower; if (!t || Object.values(carries).some(c => c.t === t)) return false;
+    const h = ray.intersectObjects([...hitMeshes, ...menu.live(), ...combat.all.filter(t => !t.hidden && !t.fly).map(t => t.hit)], false)[0];
+    const t = h && h.object.userData.tower; if (t && t.placed && by === 'select') return false;
+    if (!t || Object.values(carries).some(c => c.t === t)) return false;
     if (!nearTable()) { nope(TOO_FAR); return false; }
     const c = lift(t); if (!c) return false;
     c.off = new THREE.Vector3(0, -0.07, 0); c.pull = 1;
@@ -4580,7 +5053,7 @@ TK.disposeRoom = function (root) {
     } else { ray.setFromCamera(center, camera); ray.far = CFG.player.reach; }
     const open = house.drawer.open > 0.5;
     const list = hitMeshes.filter(m => open || !house.items.some(i => i.hit === m));
-    const hits = ray.intersectObjects([...list, ...(world.felt ? [world.felt] : []), ...combat.all.filter(t => !t.hidden).map(t => t.hit)], false);
+    const hits = ray.intersectObjects([...list, ...(menu ? menu.live() : []), ...(world.felt ? [world.felt] : []), ...combat.all.filter(t => !t.hidden).map(t => t.hit)], false);
     if (!hits.length) return null;
     const h = hits[0], u = h.object.userData;
     lastHit = h;
@@ -4633,7 +5106,8 @@ TK.disposeRoom = function (root) {
       } else if (tower) {
         if (tower.placed) B.showRange(tower.pos, tower.def.range);
         hint = tower.def.name + ': ' + tower.def.desc;
-        if (!nearTable()) hint = tower.def.name + ': geh näher heran, um ihn zu nehmen';
+        if (tower.placed) hint = `${tower.def.name} ${'★'.repeat(tower.lvl)}: ${vr.active ? 'Zeigefinger = Menü, Greiftaste = nehmen' : 'aufwerten, Ziel, verkaufen  [Klick: Menü]'}`;
+        else if (!nearTable()) hint = tower.def.name + ': geh näher heran, um ihn zu nehmen';
         else if (vr.active) hint = tower.def.name + ': mit der Greiftaste in die Hand nehmen';
         else if (!tower.placed || !S.active) hint += '  [Klick: nehmen]';
       } else if (!combat.all.length) hint = 'Kauf am Regal einen Turm. Er landet hier vorn auf der Ablage.';
@@ -4644,6 +5118,7 @@ TK.disposeRoom = function (root) {
       const to = carryTarget(k);
       if (to && to.cell) previewAt(to.cell.c, to.cell.r, c.t.def);
     }
+    if (vr.active && menu && menu.isOpen) hint = '';      // das Schild würde das Menü verdecken
     $('hint').textContent = hint;
     vr.setPointer(lastHit, hint, !!hover, above, beside);
     $('cross').classList.toggle('on', !!hover);
@@ -4658,6 +5133,8 @@ TK.disposeRoom = function (root) {
     const { cell, tower } = hover;
     if (carries.mouse) { const no = cell && whyNot(cell); if (no) return nope(no); }
     if (carries.mouse) return mouseDrop(cell ? { cell } : { bench: true, slot: tower && tower.slot });
+    if (tower && tower.placed) return openTower(tower);
+    if (menu && menu.isOpen) menu.close();
     if (tower) { if (vr.active) toast(nearTable() ? 'Nimm den Turm mit der Greiftaste.' : TOO_FAR); else mouseTake(tower); }
   }
   function useSlot(s) {
@@ -4667,6 +5144,7 @@ TK.disposeRoom = function (root) {
     if (s.kind === 'locked') return toast(s.title.replace(' – bald', '') + ': kommt in einer späteren Version.');
     if (s.id === 'wave') startWave();
     if (s.id === 'slot') buySlot();
+    if (s.id === 'base') { openBase(); toast('Das Menü schwebt über deiner Basis auf dem Tisch.'); }
     if (s.id === 'speed') toggleSpeed();
     if (s.id === 'help') { snd('page'); S.page = S.page == null ? 0 : S.page + 1 < TK.GUIDE.length ? S.page + 1 : null; updateHud(); }
     if (s.id === 'restart' && sure('restart', 'Nochmal drücken, um wirklich neu zu beginnen.')) { newGame(); toast('Neues Spiel gestartet.'); }
@@ -4714,19 +5192,21 @@ TK.disposeRoom = function (root) {
   canvas.addEventListener('mousedown', e => {
     if (S.mode !== 'play') return;
     if (e.button === 2) { mouseDrop(null); return; }
-    if (locked) useAction();
+    if (S.pilot) pilot.trigger(true);
+    if (locked) { if (!S.pilot) useAction(); }
     else if (dragMode) drag = { x: e.clientX, y: e.clientY, moved: 0 };
     else requestLock();
   });
   addEventListener('mouseup', () => {
-    if (drag && drag.moved < 6) useAction();
+    if (S.pilot) pilot.trigger(false); else if (drag && drag.moved < 6) useAction();
     drag = null;
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && dragMode) (S.mode === 'play' ? pause() : S.mode === 'paused' && resume());
     if (e.code === 'KeyP' && S.mode === 'play') freeze();
-    if (e.code === 'KeyE' && S.mode === 'play') useAction();
+    if (e.code === 'KeyE' && S.mode === 'play' && !e.repeat) { if (S.pilot) eject(); else useAction(); }
+    if (e.code === 'Space') e.preventDefault();
   });
 
   // ---------- Menüs / Overlays ----------
@@ -4756,7 +5236,7 @@ TK.disposeRoom = function (root) {
     $('speed').textContent = 'x' + S.speed;
     $('hpbar').style.width = (S.hp / CFG.game.castleHP * 100) + '%';
     vr.setStats(S, CFG.game.castleHP);
-    house.refresh();
+    house.refresh(); if (menu) menu.refresh();
   }
   let toastT;
   function toast(msg) {
@@ -4790,11 +5270,13 @@ TK.disposeRoom = function (root) {
     if (vr.active && !vr.visible) {
       // Quest-Menü ist offen: Spiel anhalten
     } else if (S.mode === 'play' || S.mode === 'title') {
-      if (!vr.active) player.update(S.mode === 'play' ? dt : 0, time);
+      if (!vr.active && !S.pilot) player.update(S.mode === 'play' ? dt : 0, time);
       const run = S.mode === 'play' && !S.frozen && !S.over ? dt * S.speed : 0;
-      updateWaves(run);
+      updateWaves(run); updateBase(S.mode === 'play' && !S.frozen ? dt : 0);
+      if (pilot) pilot.update(S.mode === 'play' ? dt : 0, time, run > 0);
       combat.update(run, time, camera);
-      if (S.mode === 'play') updateHover();
+      if (menu) menu.update(dt, camera);
+      if (S.mode === 'play') { if (S.pilot) { $('hint').textContent = ''; $('cross').classList.add('on'); } else updateHover(); }
     } else combat.update(0, time, camera);
     if (wild && S.mode !== 'paused') wild.update(dt, time);
     // gekaufte, zurückgelegte und geworfene Türme fliegen im Bogen
@@ -4814,14 +5296,14 @@ TK.disposeRoom = function (root) {
     if (TK.sound) TK.sound.frame(camera, dt, S.mode === 'paused' || (vr.active && !vr.visible));
     renderer.clear();
     renderer.render(scene, camera);
-    if (S.mode === 'play' && !vr.active) { renderer.clearDepth(); renderer.render(player.armScene, player.armCam); }
+    if (S.mode === 'play' && !vr.active && !S.pilot) { renderer.clearDepth(); renderer.render(player.armScene, player.armCam); }
   }
   // Zum Testen: index.html?level=gegenwart&stufe=0 startet direkt im Raum
   const q = new URLSearchParams(location.search), direct = TK.LEVELS.find(l => l.id === q.get('level'));
   loadRoom(direct || null, Math.min(+q.get('stufe') || 0, direct ? SET.done(direct.id) : 0));
   renderer.setAnimationLoop(loop);
   $('loading').remove();
-  TK.debug = { get combat() { return combat; }, get shelf() { return shelf; }, get house() { return house; }, get world() { return world; }, get wild() { return wild; }, get fading() { return !!fading; }, vr, renderer, rig, scene, camera, player, S, bench, carries, startWave, updateWaves, updateHover, useAction, useSlot, buySlot, act, loadRoom, newGame, getHover: () => hover };
+  TK.debug = { get combat() { return combat; }, get shelf() { return shelf; }, get house() { return house; }, get world() { return world; }, get wild() { return wild; }, get fading() { return !!fading; }, vr, renderer, rig, scene, camera, player, S, bench, carries, get menu() { return menu; }, get pilot() { return pilot; }, openTower, openBase, board, eject, strike, upgrade, startWave, updateWaves, updateBase, updateHover, useAction, useSlot, buySlot, act, loadRoom, newGame, getHover: () => hover };
 })();
 
 </script>

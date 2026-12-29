@@ -1,34 +1,31 @@
-# Stand vom 29.12.2026, abends: neue Türme, Sounds, Höhe
+# Stand vom 29.12.2026, spät: Upgrades, Basis-Menü, selbst fliegen
 
-Dieses Mal hat der Nutzer auch Mechanik direkt bei mir beauftragt. Bitte ab diesem Stand weiterarbeiten.
-Projektdatei `TableKnights-Visuals-zurueck.txt` wie gewohnt zerlegen (enthält nur neue und geänderte Dateien), dann `node build.mjs`.
+Der Nutzer hat wieder Mechanik direkt bei mir beauftragt. Bitte ab diesem Stand weiterarbeiten.
+`TableKnights-Visuals-zurueck.txt` zerlegen (nur neue und geänderte Dateien), dann `node build.mjs`.
 
 ## Neu
 
-- **Höhe in VR:** rechter Stick hoch/runter, drücken = zurücksetzen. Gespeichert in `TK.settings.height`, kommt zu `pose` (Sitzen) dazu.
-- **`js/sounds.js`:** `TK.sound.play(name, ort)`, `hum(kanal, name, ort)` für Dauertöne, `room(zeitalter)`, `frame(...)` pro Bild.
-  Neue Einstellung `sound` (laut, leise, aus). Alle Sounds werden per Code erzeugt.
-- **`js/arsenal.js`:** Waffen der großen Türme und Flieger. `combat.js` ruft nur `fire`, `update` und `clear` auf.
-- **Drei neue Turmplätze** im Regal: `siege`, `arcane`, `flyer`. Der Platzhalter „Mauer“ ist dafür weggefallen.
+- **Türme aufwerten** (`TK.UPGRADE`, `TK.MASTERY`, `TK.towerStats` in config.js): Stufe 1 bis 3, danach eine von zwei Spezialisierungen.
+  `t.def` ist jetzt eine eigene Kopie je Turm. Nach Änderungen an `lvl` oder `mast` immer `combat.retune(t)` aufrufen.
+- **Zielwahl** `t.aim`: Erster, Letzter, Stärkster, Nächster.
+- **Menüs** (`js/menu.js`): `menu.open(ort, höhe, () => ({ title, lines, buttons }))`. Zeigefinger oder Klick auf Turm bzw. Basis.
+- **Basis** (`TK.BASE`, Zustand in `S.base`): eigener Flieger, Notschlag, Schatzkammer, Reparieren, Automatik. Dazu Zinsen am Wellenende.
+- **Selbst fliegen** (`js/pilot.js`, Werte in `TK.CRAFT`): `S.pilot` ist wahr, solange man im Cockpit sitzt. Das `rig` wird dabei auf 0,05 verkleinert,
+  `scene.onBeforeRender` rechnet Lampen passend um. Beim Wellenende steigt man automatisch aus.
+- **Gegner:** Schildträger (`block`), Bauern in Gruppen, Heiler (`heal`), Boss alle 10 Wellen. Namen je Zeitalter in `TK.FOES`.
+- **Wellenvorschau** auf der Anzeige (`TK.wavePreview`), Tempo x1 bis x3.
+- **Augenhöhe:** Jeder Start beginnt im Stehen. Wer sitzt, wird auf 1,65 m angehoben (`lift` in vr.js). `pose` und Höhe werden nicht mehr gespeichert.
+- `combat.damage(e, schaden, quelle)`: dritter Wert = Turm oder Flieger, für die Statistik `t.done` und `t.kills`.
 
-| Schlüssel | Gold | Mittelalter | Gegenwart | Zukunft |
-|---|---|---|---|---|
-| `siege` | 130 | Ballista | Mörser | Lasermörser |
-| `arcane` | 190 | Magierturm | Railgun | Plasma-Raketenwerfer |
-| `flyer` | 320 | Drachenturm | Helikopterstation | Drohnenschwarm |
+## Balance
 
-## Wichtig für neue Mechanik
+`TK.hpCurve` ist neu und mit einem simulierten Spieler über 50 Wellen abgestimmt (ohne Flieger, Notschlag und Schatzkammer):
+Leicht gewonnen ohne Verlust, Mittel gewonnen mit 4 von 20 Leben, Schwer verloren in Welle 50.
 
-- Werte je Zeitalter stehen in `config.js` unter `TK.TOWERS[…].era`, `TK.setEra` trägt sie ein.
-- `TK.TOWER_SKINS` hat neu `sfx`, `hit`, bei `flyer` auch `unit` und `pivots`.
-- Effekte laufen über `combat.fx(art, ort, radius, farbe, ziel)`, das Grafikpaket ersetzt die Funktion.
-- `TK.board.showRange` zeigt bei Reichweite über 4 keinen Kreis (Flieger erreichen den ganzen Tisch).
+## Speicherstand
 
-## Gemessen (ein Turm, Welle 34, Mittel, Schaden im Schnitt über vier Plätze)
-
-Bogenturm-Klasse rund 95, Kanone 117, `siege` 370, `arcane` 510 bis 580, `flyer` 630 bis 650.
+`towers` ist jetzt `[typ, spalte, zeile, stufe, spezialisierung, ziel, bezahlt]`, `bench` ebenso ohne Feld, neu ist `base`. Alte Stände werden weiter gelesen.
 
 ## Offen
 
-- Regalfach „Upgrades“ und Schublade „Statistik“ sind noch Platzhalter.
-- Das Wellen-Balancing ist noch nicht auf die stärkeren Türme abgestimmt (`TK.hpCurve`).
+Schublade „Statistik“ ist noch Platzhalter.
