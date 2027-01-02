@@ -46,8 +46,8 @@ window.BW = {};
 BW.ROOM = { w: 5, h: 3.6, far: -40, back: 2.4, line: -1.5, run: -26, bays: 13, bay: 42.4 / 13 };   // far und run ändern sich mit der Länge des Korridors (bays), run: ab hier laufen die Gegner in normalem Tempo
 
 // ---------- Schlag und Ball ----------
-// Schaden: wächst mehr als linear mit dem Tempo des Balls beim Aufprall (m/s)
-BW.damage = v => 10 * Math.pow(v / 13, 1.75);
+// Anteil des Schadens je nach Tempo des Balls beim Aufprall (m/s): ab einem ordentlichen Schlag voll, darunter weniger
+BW.damage = v => Math.min(1, Math.pow(v / 12, 1.75));
 // Tempo des Balls (m/s) aus dem Schwung des Schlägerkopfs (m/s): Antippen bringt fast nichts, Durchziehen sehr viel
 BW.swingSpeed = w => 2.5 + 0.85 * w + 0.105 * w * w;
 BW.SMASH = 10.5;           // ab diesem Schwung (m/s) zählt ein Schlag als WUCHT: 30 % mehr Schaden und Extra-Gold
@@ -67,30 +67,31 @@ BW.MAXBALLS = 6;
 const RK = (id, name, dmg, gear, frame, grip, string, text) => ({ id, name, dmg, gear, size: 1, frame, grip, string, text });
 BW.RACKETS = [
   RK('club', 'Vereinsschläger', 1, 'tennis', '#c9402f', '#22262b', '#fff8e6', 'Ganz gewöhnlich. Damit fängt jeder an.'),
-  RK('maxi', 'Smaragd', 1.4, 'tennis', '#2d8f7f', '#f4ead6', '#ffffff', 'Solider Rahmen, frische Saiten.'),
-  RK('pfanne', 'Bratpfanne', 1.9, 'pfanne', '#3a3d46', '#2a2c33', '#ffffff', 'Der Ball wird zum Spiegelei.'),
-  RK('carbon', 'Carbon', 2.6, 'tennis', '#30353d', '#d8ec3c', '#d8ec3c', 'Hightech vom Profi.'),
-  RK('frost', 'Eiszapfen', 3.6, 'frost', '#8fe6ff', '#22262b', '#ffffff', 'Klirrend kalt.'),
-  RK('hammer', 'Titan', 5.2, 'tennis', '#8d99a6', '#5a2f1c', '#ffb35c', 'Massives Titan.'),
-  RK('blitz', 'Donnerkeil', 7.2, 'blitz', '#7a45d6', '#22262b', '#ffffff', 'Es knistert bei jedem Schlag.'),
-  RK('gitarre', 'E-Gitarre', 10, 'gitarre', '#f0265e', '#22262b', '#ffffff', 'Rock’n’Roll auf dem Platz.'),
-  RK('puls', 'Pulsar', 14, 'tennis', '#3f6df0', '#ffffff', '#8fe0ff', 'Reine Energie im Rahmen.'),
-  RK('diskus', 'Neon-Diskus', 20, 'diskus', '#ff4fc3', '#22262b', '#ffffff', 'Direkt aus den Achtzigern.'),
-  RK('bombe', 'Kanonenkeule', 28, 'bombe', '#b87338', '#22262b', '#ffffff', 'Holz, Eisen und eine Lunte.'),
-  RK('drache', 'Drachenzahn', 39, 'drache', '#1f8f5c', '#5a1f1f', '#ffffff', 'Aus echten Zähnen. Vermutlich.'),
-  RK('laser', 'Laserschläger', 55, 'laser', '#4dff7a', '#2a2c33', '#4dff7a', 'Saiten aus Licht.'),
-  RK('nova', 'Nova', 78, 'tennis', '#f2b01e', '#3a1d52', '#fff0a8', 'Glüht wie eine Sonne.'),
-  RK('saege', 'Plasmasäge', 110, 'saege', '#57e8ff', '#22262b', '#ffffff', 'Bitte nicht ans Blatt fassen.'),
-  RK('kosmos', 'Sternenzepter', 155, 'kosmos', '#ffd21f', '#3a2a6b', '#ffffff', 'Eine ganze Galaxie am Griff.'),
-  RK('prisma', 'Prisma', 220, 'prisma', '#ffffff', '#22262b', '#ffffff', 'Alle Farben auf einmal.'),
-  RK('gott', 'Ballgott', 320, 'gott', '#ffc62e', '#ffffff', '#ffffff', 'Flügel, Heiligenschein, Ende der Diskussion.'),
+  RK('maxi', 'Smaragd', 2, 'tennis', '#2d8f7f', '#f4ead6', '#ffffff', 'Solider Rahmen, frische Saiten.'),
+  RK('pfanne', 'Bratpfanne', 3, 'pfanne', '#3a3d46', '#2a2c33', '#ffffff', 'Der Ball wird zum Spiegelei.'),
+  RK('carbon', 'Carbon', 4, 'tennis', '#30353d', '#d8ec3c', '#d8ec3c', 'Hightech vom Profi.'),
+  RK('frost', 'Eiszapfen', 5, 'frost', '#8fe6ff', '#22262b', '#ffffff', 'Klirrend kalt.'),
+  RK('hammer', 'Titan', 7, 'tennis', '#8d99a6', '#5a2f1c', '#ffb35c', 'Massives Titan.'),
+  RK('blitz', 'Donnerkeil', 9, 'blitz', '#7a45d6', '#22262b', '#ffffff', 'Es knistert bei jedem Schlag.'),
+  RK('gitarre', 'E-Gitarre', 12, 'gitarre', '#f0265e', '#22262b', '#ffffff', 'Rock’n’Roll auf dem Platz.'),
+  RK('puls', 'Pulsar', 16, 'tennis', '#3f6df0', '#ffffff', '#8fe0ff', 'Reine Energie im Rahmen.'),
+  RK('diskus', 'Neon-Diskus', 22, 'diskus', '#ff4fc3', '#22262b', '#ffffff', 'Direkt aus den Achtzigern.'),
+  RK('bombe', 'Kanonenkeule', 30, 'bombe', '#b87338', '#22262b', '#ffffff', 'Holz, Eisen und eine Lunte.'),
+  RK('drache', 'Drachenzahn', 40, 'drache', '#1f8f5c', '#5a1f1f', '#ffffff', 'Aus echten Zähnen. Vermutlich.'),
+  RK('laser', 'Laserschläger', 54, 'laser', '#4dff7a', '#2a2c33', '#4dff7a', 'Saiten aus Licht.'),
+  RK('nova', 'Nova', 75, 'tennis', '#f2b01e', '#3a1d52', '#fff0a8', 'Glüht wie eine Sonne.'),
+  RK('saege', 'Plasmasäge', 100, 'saege', '#57e8ff', '#22262b', '#ffffff', 'Bitte nicht ans Blatt fassen.'),
+  RK('kosmos', 'Sternenzepter', 140, 'kosmos', '#ffd21f', '#3a2a6b', '#ffffff', 'Eine ganze Galaxie am Griff.'),
+  RK('prisma', 'Prisma', 200, 'prisma', '#ffffff', '#22262b', '#ffffff', 'Alle Farben auf einmal.'),
+  RK('gott', 'Ballgott', 300, 'gott', '#ffc62e', '#ffffff', '#ffffff', 'Flügel, Heiligenschein, Ende der Diskussion.'),
 ];
-// Schläger für Level n. Nach dem letzten geht es mit neuen Farben und noch mehr Schaden von vorn los
-const RC = {}, ROM = ['', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'], RN = BW.RACKETS.length;
-BW.racketAt = n => { if (RC[n]) return RC[n]; const b = BW.RACKETS[(n - 1) % RN], tier = Math.floor((n - 1) / RN); return RC[n] = Object.assign({}, b, { n, tier, dmg: tier ? BW.RACKETS[RN - 1].dmg * Math.pow(1.36, n - RN) : b.dmg, name: b.name + (ROM[tier] != null ? ROM[tier] : ' ' + (tier + 1)) }); };
-
 // Preise auf zwei Stellen runden
 BW.round2 = c => { const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(c)) - 1)); return Math.round(c / p) * p; };
+// Schläger für Level n. Nach dem letzten geht es mit neuen Farben und noch mehr Schaden von vorn los
+const RC = {}, ROM = ['', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'], RN = BW.RACKETS.length;
+BW.racketAt = n => { if (RC[n]) return RC[n]; const b = BW.RACKETS[(n - 1) % RN], tier = Math.floor((n - 1) / RN); return RC[n] = Object.assign({}, b, { n, tier, dmg: tier ? BW.round2(BW.RACKETS[RN - 1].dmg * Math.pow(1.36, n - RN)) : b.dmg, name: b.name + (ROM[tier] != null ? ROM[tier] : ' ' + (tier + 1)) }); };
+
+BW.RING1 = 15;                                     // Preis im ersten Ring um die Mitte
 BW.RINGCOST = 11;                                  // so viel teurer wird der Skilltree mit jedem Ring nach außen
 BW.machine = (l, v) => ({ t: Math.max(1.2, 5 - l * 0.14), k: 0.35 + v });
 BW.num = v => v >= 1000 ? BW.fmt(v) : (Math.round(v * 10) / 10).toString().replace('.', ',');
@@ -206,22 +207,27 @@ BW.WAVES = 5;                                     // danach kommt der Endboss (W
 // Nach Welt 10 geht es mit Welt 11 weiter: dieselben Hallen in ihrer zweiten Fassung, aber viel stärker
 BW.world = w => { const n = BW.WORLDS.length, b = BW.WORLDS[w % n], r = Math.floor(w / n); return Object.assign({}, b, { n: w + 1, name: r ? `${b.name} ${['II', 'III', 'IV', 'V'][r - 1] || r + 1}` : b.name, theme: r % 2 ? b.dark : b.theme }); };
 // Wachstum: w = Welt ab 0, k = Welle 1 bis 5, 6 = Endboss
-BW.hpMul = (w, k) => 3.6 * Math.pow(34, Math.min(w, 3)) * Math.pow(20, Math.max(0, w - 3)) * Math.pow(1.9, k - 1);
-BW.coinMul = (w, k) => 1.2 * Math.pow(3, w) * (1 + 0.14 * (k - 1));
+// Alles beginnt mit kleinen, ganzen Zahlen: 1 Schaden je Treffer, 2 Leben, 1 Münze je Kill, 10 HP
+BW.hpMul = (w, k) => Math.pow(20, Math.min(w, 3)) * Math.pow(15, Math.max(0, w - 3)) * Math.pow(1.7, k - 1);
+BW.hpOf = (t, w, k, x) => Math.max(t.boss ? 20 : 2, Math.round(t.hp / 13 * BW.hpMul(w, k) * x));
+BW.coinOf = (t, w, k, elite) => t.boss ? 30 : elite ? 4 : 1;   // mal coinMul
+BW.coinMul = (w, k) => Math.pow(3, w);
 BW.xpMul = (w, k) => Math.pow(1.75, w) * (1 + 0.08 * (k - 1));
-BW.dmgMul = (w, k) => 2.6 * Math.pow(1.36, w) * (1 + 0.06 * (k - 1));
-BW.spdMul = (w, k) => Math.min(1.35, 0.62 + 0.07 * Math.min(w, 9) + 0.02 * (k - 1));   // anfangs gemütlich: viele Ballwechsel auf große Entfernung
+BW.dmgMul = (w, k) => Math.pow(1.36, w) * (1 + 0.06 * (k - 1)) / 6;   // mal dmg des Gegners, mindestens 1
+BW.spdMul = (w, k) => Math.min(3.6, 3.2 + 0.03 * w + 0.03 * (k - 1)); BW.MAXSPD = 3.4;   // schnell: Ohne Skills überrennen sie einen. MAXSPD = Grenze für die Flitzer (m/s)
 BW.BOSSHP = 2.5;
 BW.CROWD = 8;                                     // so viele Gegner kommen je Eintrag in waves
-BW.FIELD = 7;                                       // höchstens so viele gleichzeitig in der Halle
-BW.RAMP = [0.4, 4];                                 // Leben der ersten und letzten Gegner einer Welle
+BW.FIELD = 9;                                       // höchstens so viele gleichzeitig in der Halle
+BW.GAP = 0.33;                                      // Abstand zwischen zwei Gegnern, kleiner = dichter
+BW.RAMP = [0.7, 1.6];                                 // Leben der ersten und letzten Gegner einer Welle
 BW.RUSH = [20, 100, 2.5];                             // Sekunden, bis die Gegner immer schneller werden: Welle, Endboss, dazu je Gegner der Welle
 BW.KILLXP = 0.3;                                    // Erfahrung je Münzwert eines besiegten Gegners
+BW.HP = 10;                                         // HP ohne Skills
 BW.BALLS = 1;                                       // Bälle je Runde ohne Skills und Karten
-BW.waveGold = (w, k) => Math.round((k > BW.WAVES ? 90 : 12 + 7 * k) * Math.pow(3, w));
+BW.waveGold = (w, k) => (k > BW.WAVES ? 30 : 2 + 2 * k) * Math.pow(3, w);
 BW.waveXp = (w, k) => Math.round((k > BW.WAVES ? 40 : 4 + 3 * k) * Math.pow(1.75, w));
 // Erfahrung von Level l bis l + 1
-BW.needXp = l => Math.round(115 * Math.pow(l, 0.35) * Math.pow(1.37, l - 1));
+BW.needXp = l => Math.round(140 * Math.pow(l, 0.35) * Math.pow(1.37, l - 1));
 
 // ---------- Einstellungen und Spielstand (nur in diesem Browser) ----------
 const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return d; } };
@@ -230,9 +236,9 @@ BW.set = load('ballwand-set', { left: false, aim: 2, music: 0.7, sfx: 1, buzz: 1
 BW.saveSet = () => store('ballwand-set', BW.set);
 // Der eine Spielstand. world = Welt der nächsten Runde, open = höchste offene Welt, best[w] = höchste erreichte Welle, racket = Level des Schlägers in der Hand
 BW.fresh = () => ({ gold: 0, level: 1, xp: 0, world: 0, open: 0, best: {}, racket: 1, tree: {}, quests: {}, stars: 0, cards: {}, draw: null, seen: {}, rounds: 0, kills: 0, earned: 0, topKmh: 0, topDmg: 0, topCombo: 0, time: 0 });
-// Neuer Spielstand seit dem langsameren Fortschritt. Der alte (ballcremental-2) bleibt unangetastet im Browser liegen
-BW.loadSave = () => load('ballcremental-3', BW.fresh());
-BW.save = C => store('ballcremental-3', C);
+// Neuer Spielstand seit dem langsameren Fortschritt. Ältere (ballcremental-2 und -3) bleiben unangetastet im Browser liegen
+BW.loadSave = () => load('ballcremental-4', BW.fresh());
+BW.save = C => store('ballcremental-4', C);
 
 </script>
 <script>
@@ -246,7 +252,8 @@ BW.save = C => store('ballcremental-3', C);
   // Jeder Wert: Name, was er bewirkt, v = Zuwachs je Stufe, text(Summe) = was der Knoten bringt
   // m = Preisfaktor, gr = wie schnell der Preis je Stufe steigt
   const S = BW.STATS = {
-    kraft: { name: 'Schlagkraft', about: 'Jeder Treffer macht mehr Schaden.', v: 0.15, text: v => `+${pc(v)} Schaden` },
+    kraft: { name: 'Schlagkraft', about: 'Jeder Treffer macht mehr Schaden. Das ist dein wichtigster Skill am Anfang.', v: 1, gr: 3, text: v => `+${n1(v)} Schaden` },
+    schub: { name: 'Kraftschub', about: 'Jeder Treffer macht mehr Schaden.', v: 0.15, text: v => `+${pc(v)} Schaden` },
     schmiede: { name: 'Schmiede', about: 'Erhöht den Grundschaden aller Schläger.', v: 0.12, text: v => `+${pc(v)} Grundschaden` },
     tempo: { name: 'Projektiltempo', about: 'Bälle fliegen schneller und treffen härter.', v: 0.03, text: v => `+${pc(v)} Balltempo` },
     groesse: { name: 'Ballgröße', about: 'Größere Bälle treffen leichter und machen mehr Schaden.', v: 0.15, text: v => `+${pc(v)} Größe, +${pc(v * 0.4)} Schaden` },
@@ -264,9 +271,9 @@ BW.save = C => store('ballcremental-3', C);
     scheibe: { name: 'Zielscheiben', about: 'An den Wänden tauchen Zielscheiben auf. Triff sie für Extra-Gold.', v: 0.5, text: v => `+${n1(v)} Gegner an Gold je Treffer` },
     exp: { name: 'Lerneifer', about: 'Mehr Erfahrung, also schneller neue Schläger.', v: 0.08, m: 1.2, text: v => `+${pc(v)} Erfahrung` },
     trainer: { name: 'Trainer', about: 'Mehr Erfahrung obendrauf. Wirkt zusätzlich zu Lerneifer.', v: 0.08, m: 1.5, text: v => `+${pc(v)} Erfahrung` },
-    hp: { name: 'Mehr HP', about: 'Du hältst mehr aus.', v: 25, text: v => `+${n1(v)} HP` },
-    regen: { name: 'Lebensregeneration', about: 'Du heilst dich von allein.', v: 0.5, text: v => `+${n1(v)} HP pro Sekunde` },
-    schild: { name: 'Schild', about: 'Fängt Schaden ab und lädt sich nach 8 Sekunden ohne Treffer wieder auf.', v: 20, m: 1.3, text: v => `+${n1(v)} Schild` },
+    hp: { name: 'Mehr HP', about: 'Du hältst mehr aus.', v: 2, text: v => `+${n1(v)} HP` },
+    regen: { name: 'Lebensregeneration', about: 'Du heilst dich von allein.', v: 0.5, text: v => `+${n1(v)} HP alle 10 Sekunden` },
+    schild: { name: 'Schild', about: 'Fängt Schaden ab und lädt sich nach 8 Sekunden ohne Treffer wieder auf.', v: 2, m: 1.3, text: v => `+${n1(v)} Schild` },
     vampir: { name: 'Vampir', about: 'Jeder zerstörte Gegner heilt dich.', v: 0.02, m: 1.2, text: v => `+${pc(v)} deiner HP je Gegner` },
     rettung: { name: 'Zweite Chance', about: 'Bei 0 HP stehst du mit halben HP wieder auf.', v: 1, m: 3, text: v => `+${v}-mal pro Runde` },
     ball: { name: 'Extraball', about: 'Du startest mit einem Ball mehr. Solange einer übrig ist, geht die Runde weiter.', v: 1, m: 3, text: v => `+${plural(v, 'Ball', 'Bälle')}` },
@@ -278,7 +285,7 @@ BW.save = C => store('ballcremental-3', C);
   const AST = [
     { c: 'schlag', a: 90, rings: [
       [['tempo', 5]], [['groesse', 4], ['wucht', 5], ['rahmen', 4]], [['durch', 2], ['prall', 5], ['tempo', 5]],
-      [['groesse', 4], ['kraft', 5], ['wucht', 5], ['rahmen', 4], ['durch', 2]], [['prall', 5], ['tempo', 5], ['kraft', 5], ['groesse', 4], ['durch', 2]]], go: ['kraft', 'wucht', 'kraft'] },
+      [['groesse', 4], ['schub', 5], ['wucht', 5], ['rahmen', 4], ['durch', 2]], [['prall', 5], ['tempo', 5], ['schub', 5], ['groesse', 4], ['durch', 2]]], go: ['schub', 'wucht', 'schub'] },
     { c: 'krit', a: 30, rings: [
       [['krit', 4]], [['kritmul', 4], ['blitz', 3], ['krit', 3]], [['blitz', 3], ['kritmul', 5], ['krit', 4]],
       [['krit', 4], ['blitz', 3], ['kritmul', 5]], [['kritmul', 5], ['krit', 5], ['blitz', 4]]], go: ['kritmul', 'blitz', 'kritmul'] },
@@ -292,14 +299,14 @@ BW.save = C => store('ballcremental-3', C);
       [['hp', 5]], [['regen', 4], ['schild', 4], ['hp', 5]], [['vampir', 4], ['rettung', 1], ['schild', 4]],
       [['hp', 5], ['regen', 5], ['vampir', 4]], [['schild', 5], ['rettung', 1], ['regen', 5]], [['hp', 5], ['rettung', 1], ['schild', 5]]], go: ['hp', 'schild', 'regen'] },
     { c: 'schmiede', a: 150, rings: [
-      [['schmiede', 5]], [['exp', 5], ['schmiede', 5], ['trainer', 4]], [['schmiede', 5], ['exp', 5], ['kraft', 5]],
-      [['trainer', 5], ['schmiede', 5], ['exp', 5]], [['schmiede', 5], ['kraft', 5], ['trainer', 5]]], go: ['schmiede', 'kraft', 'schmiede'] },
+      [['schmiede', 5]], [['exp', 5], ['schmiede', 5], ['trainer', 4]], [['schmiede', 5], ['exp', 5], ['schub', 5]],
+      [['trainer', 5], ['schmiede', 5], ['exp', 5]], [['schmiede', 5], ['schub', 5], ['trainer', 5]]], go: ['schmiede', 'schub', 'schmiede'] },
   ];
   const ROM = ['', '', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'], DEPTH = 45;
   const KEEP = { ball: 1, netz: 1, durch: 1, rettung: 1, rudel: 1, rahmen: 1, groesse: 1, krit: 1, glueck: 1, kombo: 1, prall: 1, tempo: 1, vampir: 1 };   // wächst weiter außen nicht mit
   BW.TREE = []; BW.NODE = {}; const cnt = {};
   const add = (stat, max, ring, from, x, y, c, k = 1) => {
-    const s = S[stat], i = cnt[stat] = (cnt[stat] || 0) + 1, v = s.v * (KEEP[stat] ? 1 : Math.pow(1.3, Math.max(0, ring - 2))), n = { id: stat + (i > 1 ? i : ''), stat, name: s.name + (ROM[i] != null ? ROM[i] : ' ' + i), about: s.about, max, ring, from, x, y, v, col: BW.COLS[c], base: (ring ? 20 * Math.pow(BW.RINGCOST, ring - 1) : 8) * (s.m || 1) * k, gr: s.gr || 1.42, text: l => s.text(Math.round(l * v * 1e4) / 1e4) };
+    const s = S[stat], i = cnt[stat] = (cnt[stat] || 0) + 1, v = s.v * (KEEP[stat] ? 1 : Math.pow(1.3, Math.max(0, ring - 2))), n = { id: stat + (i > 1 ? i : ''), stat, name: s.name + (ROM[i] != null ? ROM[i] : ' ' + i), about: s.about, max, ring, from, x, y, v, col: BW.COLS[c], base: (ring ? BW.RING1 * Math.pow(BW.RINGCOST, ring - 1) : 10) * (s.m || 1) * k, gr: s.gr || 1.42, text: l => s.text(Math.round(l * v * 1e4) / 1e4) };
     BW.TREE.push(n); BW.NODE[n.id] = n; return n;
   };
   add('kraft', 5, 0, null, 0, 0, 'schlag');
@@ -331,6 +338,7 @@ BW.save = C => store('ballcremental-3', C);
 (function () {
   const C = { w: '#ffffff', e: '#d5dbe6', s: '#9aa4b6', d: '#4a5264', k: '#15151c', y: '#ffd21f', Y: '#fff0a0', o: '#ff8a2e', r: '#f0352e', R: '#a81f2a', p: '#ff6fb5', v: '#a45cff', V: '#6a35c9', b: '#3f8cff', c: '#57d8ff', g: '#58d04a', G: '#2c8f3a', n: '#a8652f', N: '#6b3d1e', l: '#d8ec3c', h: '#f2b98f' };
   const P = {
+    schub: ['..sssssss...', '.sseeeeess..', '.seeeeeees..', '.sseeeeess..', '..ssssssss..', '.....nn.....', '.....nn..o..', '.....nn.o...', '.o...nn..oo.', '..o..nn.....', '.....nn..o..', '.....NN.....'],
     kraft: ['.........ww.', '........wee.', '.......weew.', '......weew..', '.....weew...', '.y..weew....', '.yyweew.....', '..yyew......', '..nyyy......', '.nn..yy.....', 'nn..........', 'n...........'],
     tempo: ['............', '......llll..', 'cc...llllll.', '....llwlllll', '.ccclwwlllll', '....lllllllw', 'cccclllllwwl', '....llllwwll', '..cc.llwlll.', '......llll..', 'ccc.........', '............'],
     groesse: ['....lllll...', '..lllllllll.', '.llwwllllll.', '.lwwlllllll.', 'lllllllllllw', 'lllllllllwwl', 'llllllllwwll', 'lllllllwwlll', '.llllllwlll.', '.lllllllll..', '...llllll...', '............'],
@@ -1417,11 +1425,12 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     const NB = 48, sm = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: BW.tex(sc), transparent: true, depthWrite: false }), NB); sm.frustumCulled = false; sm.renderOrder = 1; scene.add(sm); let bi = 0;
     fx.shadow = (x, z, w, d) => { if (bi < NB) sm.setMatrixAt(bi++, M.compose(P.set(x, 0.012, z), Q.identity(), S.set(w, 1, d))); };
     // ---------- Lebensbalken der Gegner ----------
-    const NH = 60, bars = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ fog: false }), NH); bars.frustumCulled = false; scene.add(bars); let hi = 0;
+    const NH = 180, bars = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ fog: false }), NH); bars.frustumCulled = false; scene.add(bars); let hi = 0;
     for (let i = 0; i < NH; i++) bars.setColorAt(i, C.set('#fff'));
-    fx.bar = function (x, y, z, w, k) {
+    fx.bar = function (x, y, z, w, k, n) {                  // n = Leben, bis 10 in Kästchen geteilt
       if (hi > NH - 2) return; bars.setMatrixAt(hi, M.compose(P.set(x, y, z), Q.identity(), S.set(w + 0.07, 0.15, 1))); bars.setColorAt(hi++, C.set('#1b1f24'));
       bars.setMatrixAt(hi, M.compose(P.set(x - w * (1 - k) / 2, y, z + 0.02), Q.identity(), S.set(Math.max(0.001, w * k), 0.08, 1))); bars.setColorAt(hi++, C.set(k > 0.5 ? '#7bd64b' : k > 0.25 ? '#ffc62e' : '#ff5a2e'));
+      if (n <= 10) for (let i = 1; i < n && hi < NH; i++) { bars.setMatrixAt(hi, M.compose(P.set(x - w / 2 + w * i / n, y, z + 0.03), Q.identity(), S.set(0.035, 0.1, 1))); bars.setColorAt(hi++, C.set('#1b1f24')); }
     };
     // Strudel: Ringe ziehen sich zusammen (Sternenzepter)
     fx.vortex = (p, r) => { for (let i = 0; i < 14; i++) { const a = i * 0.9, q = r * (0.3 + 0.7 * Math.random()); fx.trail(P.set(p.x + Math.cos(a) * q, p.y + Math.sin(a) * q * 0.7, p.z + (Math.random() - 0.5) * 0.6), i % 2 ? '#ff9af0' : '#7f8bff', 0.07, 0.5); } };
@@ -1671,8 +1680,8 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       if (o.gold) { mat.roughness = 0.2; mat.metalness = 0.55; } const m = new THREE.Mesh(o.gold ? goldGeo(id) : geo(id), mat); scene.add(m); const ol = new THREE.Mesh(lineGeo(id), lineMat); m.add(ol); const sx = t.w / D[id].w, sy = t.h / D[id].h;
       const maxX = 1.95 - t.w / 2; let x = o.x;
       if (x == null) { let l; do l = Math.floor(Math.random() * 5); while (l === lastLane); lastLane = l; x = Math.max(-maxX, Math.min(maxX, -1.6 + l * 0.8 + (Math.random() - 0.5) * 0.3)); }
-      const hp = t.hp * BW.hpMul(w, n) * (o.hpK || 1);
-      const e = { id, ai, boss: !!t.boss, t, m, mat, x, ol, y: t.cy, mt: Math.random() * 6, fly: !!(t.fly || t.wall || false), z: o.z != null ? o.z : R.far - 0.6, hp, max: hp, spd: t.spd * BW.spdMul(w, n) * (o.gold ? 1.1 : 1) * (0.93 + Math.random() * 0.14), age: Math.random() * 3, push: 0, wob: 0, wv: 0, wx: 0, flash: 0, slowT: 0, slowK: 0.5, qx: sx, qy: sy, armor: 0, elite: !!o.elite, stun: 0, cd: 2 + Math.random() * 1.5, side: Math.random() < 0.5 ? -1 : 1, x0: x, ghost: false, grow: 0, name: o.name || t.name, open: 0, gold: !!o.gold };
+      const hp = BW.hpOf(t, w, n, o.hpK || 1);
+      const e = { id, ai, boss: !!t.boss, t, m, mat, x, ol, y: t.cy, mt: Math.random() * 6, fly: !!(t.fly || t.wall || false), z: o.z != null ? o.z : R.far - 0.6, hp, max: hp, spd: (t.boss ? t.spd * 1.3 : Math.min(BW.MAXSPD, t.spd * BW.spdMul(w, n))) * (o.gold ? 1.1 : 1) * (0.93 + Math.random() * 0.14), age: Math.random() * 3, push: 0, wob: 0, wv: 0, wx: 0, flash: 0, slowT: 0, slowK: 0.5, qx: sx, qy: sy, armor: 0, elite: !!o.elite, stun: 0, cd: 2 + Math.random() * 1.5, side: Math.random() < 0.5 ? -1 : 1, x0: x, ghost: false, grow: 0, name: o.name || t.name, open: 0, gold: !!o.gold };
       if (ai === 'schild') { e.shield = new THREE.Mesh(shieldGeo, metal); m.add(e.shield); e.sx = e.side * t.w * 0.27; }
       if (ai === 'panzer') { e.armor = 3; e.plates = [-0.92, 0, 0.92].map(y => { const q = new THREE.Mesh(plateGeo, metal); q.position.set(0, y - 0.05, t.d / 2 + 0.1); m.add(q); return q; }); }
       if (ai === 'rakete') e.cd = 1.4;
@@ -1752,7 +1761,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
         if (e.shield) { e.cd -= dt; if (e.cd < 0) { e.cd = 3.2; e.side *= -1; } e.sx += (e.side * e.t.w * 0.26 - e.sx) * Math.min(1, dt * 7); e.shield.position.set(e.sx, 0, e.t.d / 2 + 0.12); }
         if (e.ai === 'heiler' && (e.cd -= dt) < 0) {
           e.cd = 2.6; let best = null; for (const o of list) if (o !== e && o.hp < o.max && Math.abs(o.z - e.z) < 7 && (!best || o.hp / o.max < best.hp / best.max)) best = o;
-          if (best) { const h = Math.min(best.max - best.hp, best.boss ? best.max * 0.02 : best.max * 0.25); best.hp += h; G.fx.number(best.m.position, '+' + Math.round(h), '', 0.1, '#7bea6a'); G.fx.ring(best.m.position, '#7bea6a', 1); G.fx.bolt(e.m.position, best.m.position); }
+          if (best) { const h = Math.min(best.max - best.hp, Math.max(1, Math.round(best.boss ? best.max * 0.02 : best.max * 0.25))); best.hp += h; G.fx.number(best.m.position, '+' + Math.round(h), '', 0.1, '#7bea6a'); G.fx.ring(best.m.position, '#7bea6a', 1); G.fx.bolt(e.m.position, best.m.position); }
         }
         if (throws(e) && e.z > -24 && e.stun <= 0 && (e.cd -= dt) < 0) { e.cd = 5.5; E.shoot(e); }
         if (e.elite && e.z > -24 && e.stun <= 0 && !e.boss) { e.ec = (e.ec == null ? 2.5 : e.ec) - dt; if (e.ec < 0) { e.ec = 4.6; E.shoot(e); } if (e.hp < e.max / 2 && !e.rage) { e.rage = 1; e.spd *= 1.2; BW.audio.sfx.charge(); G.fx.ring(e.m.position, '#ff5a2e', 2.2, 0.5); } }
@@ -1761,7 +1770,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
         const l = e.hp / e.max, cl = l > 0.75 ? 0 : l > 0.5 ? 1 : l > 0.25 ? 2 : 3; if (cl !== e.cl) { e.cl = cl; e.mat.map = crackTex()[cl]; }
         e.mat.emissive.setRGB(e.flash * 0.5, e.flash * 0.47, e.flash * 0.42); if (e.slowT > 0) e.mat.emissive.b += 0.16; if (e.ice > 0) { e.ice -= dt; e.mat.emissive.r += 0.12; e.mat.emissive.g += 0.4; e.mat.emissive.b += 0.5; }
         G.fx.shadow(e.x, e.z, e.t.w * (e.fly ? 1.1 : 1.7), (e.fly ? 0.45 : 0.7) + e.t.d * 2); if (!e.fly && e.grow > 0.9 && Math.random() < dt * (e.in ? 5 : 16)) G.fx.puff(e.x + (Math.random() - 0.5) * e.t.w, e.z + e.t.d / 2);
-        if (e.hp < e.max - 0.01) G.fx.bar(e.x, Math.min(3.3, e.m.position.y + e.t.h / 2 + 0.16), e.z + e.t.d / 2 + (e.t.h > 3 ? 0.14 : 0), Math.min(1.8, Math.max(0.6, e.t.w)), Math.max(0, l));
+        if (e.hp < e.max - 0.01 || e.max <= 10 && e.in) G.fx.bar(e.x, Math.min(3.3, e.m.position.y + e.t.h / 2 + 0.16), e.z + e.t.d / 2 + (e.t.h > 3 ? 0.14 : 0), Math.min(1.8, Math.max(0.6, e.t.w)), Math.max(0, l), e.max);
         if (e.z + e.t.d / 2 > R.line) G.breach(e);
       }
       for (const o of [...orbs]) {
@@ -1811,13 +1820,13 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     for (const id in SPOT) { const s = SPOT[id], m = BW.petModel('p_' + id); m.visible = false; m.scale.setScalar(s.s); m.position.set(...s.p); m.rotation.y = s.ry; scene.add(m); L[id] = { id, s, m, cd: 0, hop: 0, on: false }; }
     // Linie vom Laser, Feuerbälle des Drachen
     const beam = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1), new THREE.MeshBasicMaterial({ color: '#ff3d4f', transparent: true, opacity: 0.75, fog: false })); beam.visible = false; scene.add(beam); let beamT = 0; const shots = [];
-    const val = id => BW.CARD[id].v * (C.cards[id] || 0), alive = () => G.E.list.filter(e => !e.dead && e.in !== false && e.ai !== 'herz'), dmg = k => BW.damage(20) * G.base() * k;
+    const val = id => BW.CARD[id].v * (C.cards[id] || 0), alive = () => G.E.list.filter(e => !e.dead && e.in !== false && e.ai !== 'herz'), dmg = k => G.base() * k;
     // Gesperrte Endbosse und Geister bekommen nur einen Kratzer
     const hit = (e, k, o) => { if (e.dead) return; const shut = e.ghost || e.core && e.open < 0.6; e.flash = 1; G.hurtEnemy(e, dmg(k) * (shut ? 0.25 : 1), o); };
     const DO = {
       drache() { const e = alive().sort((a, b) => b.z - a.z)[0]; if (!e) return 0; const p = L.drache.m.position.clone(); p.z -= 0.25; shots.push({ p, e, t: 0 }); sfx.orb(0.7); return 1; },
       eule() { const e = alive().filter(q => !q.boss).sort((a, b) => b.z - a.z)[0]; if (!e) return 0; e.stun = Math.max(e.stun, 1 + val('eule')); e.ice = 1 + val('eule'); fx.bolt(L.eule.m.position, e.m.position); fx.ring(e.m.position, '#9fe6ff', 1.4, 0.4); fx.shards(e.m.position, '#c9f1ff', 12, { x: 0.6, y: 0.8 }, 3, 0.07); sfx.gear('frost', 0.5); return 1; },
-      katze() { act.pay(Math.round(5 * BW.coinMul(G.world, G.wave) * act.yields() * C.cards.katze), L.katze.m.position.clone().setY(0.8), 8); sfx.spill(); return 1; },
+      katze() { act.pay(Math.round(BW.coinMul(G.world, G.wave) * act.yields() * C.cards.katze), L.katze.m.position.clone().setY(0.8), 8); sfx.spill(); return 1; },
       laser() { const e = alive().filter(q => !(q.core && q.open < 0.6) && !q.ghost).sort((a, b) => b.hp - a.hp)[0]; if (!e) return 0; const p = L.laser.m.position; beam.position.copy(p).add(e.m.position).multiplyScalar(0.5); beam.lookAt(e.m.position); beam.scale.z = p.distanceTo(e.m.position); beam.visible = true; beamT = 0.3; sfx.zap(); fx.ring(e.m.position, '#ff3d4f', 1.5, 0.4); hit(e, val('laser'), { color: '#ff8a96' }); return 1; },
       geist() { const e = alive().filter(q => !q.ghost && !(q.core && q.open < 0.6)).sort((a, b) => b.z - a.z)[0]; if (!e) return 0; act.ball(L.geist.m.position.clone().add(v.set(0.25, 0, -0.2)), e, val('geist')); sfx.pop(); return 1; },
       disco() { const A = alive(); if (!A.length) return 0; for (const e of A) e.stun = Math.max(e.stun, (1.3 + val('disco')) * (e.boss ? 0.5 : 1)); for (let i = 0; i < 4; i++) fx.ring(L.disco.m.position, ['#ff4fc3', '#57d8ff', '#ffe14a', '#a45cff'][i], 1 + i * 0.6, 0.5 + i * 0.1); L.disco.dance = 1.3 + val('disco'); sfx.chord(-0.3); return 1; },
@@ -2014,7 +2023,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     const screens = {
       menu() {
         const nb = canBuy(), now = BW.racketAt(C.racket), nx = BW.racketAt(C.level + 1);
-        paint = g => { I.bubble(g, 60, 34, 406, 172, -1); I.logo(g, 'BALL', 104, 78, 76, 0.26); I.bubble(g, 492, 30, 738, 176, 1); I.logo(g, 'CREMENTAL', 534, 80, 72, 0.265); coins(g, 1664, 92, C.gold); racketPic(g, now, 1352, 158, 1); I.fit(g, now.name.toUpperCase(), 1664, 168, 230, 32, { align: 'right' }); I.fit(g, `Schaden ×${BW.num(G.base())}`, 1664, 204, 230, 27, { align: 'right', text: true });
+        paint = g => { I.bubble(g, 60, 34, 406, 172, -1); I.logo(g, 'BALL', 104, 78, 76, 0.26); I.bubble(g, 492, 30, 738, 176, 1); I.logo(g, 'CREMENTAL', 534, 80, 72, 0.265); coins(g, 1664, 92, C.gold); racketPic(g, now, 1352, 158, 1); I.fit(g, now.name.toUpperCase(), 1664, 168, 230, 32, { align: 'right' }); I.fit(g, `Schaden ${BW.num(G.base())}`, 1664, 204, 230, 27, { align: 'right', text: true });
           xpBar(g, 60, 246, 1180, 62); g.fillStyle = INK; rr(g, 1262, 226, 406, 100, 24); g.fill(); g.fillStyle = '#fff6cf'; rr(g, 1269, 233, 392, 86, 18); g.fill(); racketPic(g, nx, 1318, 276, 0.72); I.fit(g, `LEVEL ${C.level + 1} BRINGT`, 1376, 266, 270, 25, { align: 'left', col: '#c23a14' }); I.fit(g, nx.name.toUpperCase(), 1376, 303, 270, 30, { align: 'left' }); };
         const pages = Math.max(2, Math.floor(C.open / 5) + 1), pg = Math.min(pages - 1, ui.wp == null ? Math.floor(C.world / 5) : ui.wp), turn = d => () => { ui.wp = (pg + d + pages) % pages; ui.open('menu'); }, q = BW.quest(C.world), done = !!C.quests[C.world];
         for (let i = 0; i < 5; i++) worldCard(136 + i * 292, 340, 282, 234, pg * 5 + i, { fn: () => { C.world = pg * 5 + i; BW.save(C); ui.open('menu'); } });
@@ -2051,9 +2060,9 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       schlaeger() {
         const N = BW.RACKETS.length, page = ui.page == null ? Math.floor((C.level - 1) / N) : ui.page, top = Math.floor((C.level + 2) / N);
         paint = g => { I.fit(g, 'SCHLÄGER', 60, 112, 620, 84, { align: 'left' }); xpBar(g, 720, 62, 948, 56); tipBar(g, 340, 920, 920); if (!(noteT > 0 || ui.hover && ui.hover.info)) { g.fillStyle = INK; g.font = I.T(33); g.textAlign = 'left'; I.wrap(g, 'Jeder Levelaufstieg bringt automatisch den nächsten Schläger. Alle schlagen sich gleich, nur der Schaden wächst.', 340, 912, 940, 38, 3); } };
-        for (let i = 0; i < N; i++) { const n = page * N + i + 1, d = BW.racketAt(n), x = 60 + (i % 6) * 270, y = 172 + Math.floor(i / 6) * 232, w = 258, h = 216, own = n <= C.level, on = C.racket === n, see = n <= C.level + 3; add({ x, y, w, h, id: see ? d.name : '???', info: see ? `${d.text} Grundschaden ×${BW.num(d.dmg)}.` : `Kommt mit Level ${n}. Was es ist, siehst du erst kurz vorher.`, fn: () => G.takeRacket(n), draw(g, hot) {
+        for (let i = 0; i < N; i++) { const n = page * N + i + 1, d = BW.racketAt(n), x = 60 + (i % 6) * 270, y = 172 + Math.floor(i / 6) * 232, w = 258, h = 216, own = n <= C.level, on = C.racket === n, see = n <= C.level + 3; add({ x, y, w, h, id: see ? d.name : '???', info: see ? `${d.text} Grundschaden ${BW.num(d.dmg)}.` : `Kommt mit Level ${n}. Was es ist, siehst du erst kurz vorher.`, fn: () => G.takeRacket(n), draw(g, hot) {
           if (!see) { g.fillStyle = INK; rr(g, x, y, w, h, 22); g.fill(); g.fillStyle = hot ? '#3a3a46' : '#24242c'; rr(g, x + 6, y + 6, w - 12, h - 12, 18); g.fill(); I.fit(g, '?', x + w / 2, y + 126, 120, 100, { col: '#55555f' }); I.fit(g, `LEVEL ${n}`, x + w / 2, y + 188, 200, 28, { col: '#8a8a96' }); return; }
-          I.card(g, x, y, w, h, on, hot); g.save(); rr(g, x + 4, y + 4, w - 7, 118, 16); g.clip(); const q = g.createRadialGradient(x + w / 2, y + 62, 10, x + w / 2, y + 62, 140); q.addColorStop(0, '#fff'); q.addColorStop(1, ['#e9edf7', '#d8f0ff', '#ffe9b8', '#ffd0e6', '#dccbff', '#ffe27a'][Math.floor(i / 3)]); g.fillStyle = q; g.fillRect(x, y, w, 124); g.restore(); g.globalAlpha = own ? 1 : 0.45; racketPic(g, d, x + w / 2 + (d.dmg >= 100 ? -40 : d.dmg >= 10 ? -18 : 0), y + 64, 0.86); g.globalAlpha = 1; I.fit(g, '×' + BW.num(d.dmg), x + w - 14, y + 34, 84, 30, { align: 'right', col: '#c23a14' });
+          I.card(g, x, y, w, h, on, hot); g.save(); rr(g, x + 4, y + 4, w - 7, 118, 16); g.clip(); const q = g.createRadialGradient(x + w / 2, y + 62, 10, x + w / 2, y + 62, 140); q.addColorStop(0, '#fff'); q.addColorStop(1, ['#e9edf7', '#d8f0ff', '#ffe9b8', '#ffd0e6', '#dccbff', '#ffe27a'][Math.floor(i / 3)]); g.fillStyle = q; g.fillRect(x, y, w, 124); g.restore(); g.globalAlpha = own ? 1 : 0.45; racketPic(g, d, x + w / 2 + (d.dmg >= 100 ? -40 : d.dmg >= 10 ? -18 : 0), y + 64, 0.86); g.globalAlpha = 1; I.fit(g, BW.num(d.dmg), x + w - 14, y + 34, 84, 30, { align: 'right', col: '#c23a14' });
           I.fit(g, d.name.toUpperCase(), x + w / 2, y + 152, w - 22, 25); if (own) I.fit(g, on ? 'IN DER HAND' : 'NEHMEN', x + w / 2, y + 194, w - 30, 25, { col: on ? '#2c8f3a' : INK }); else { I.brush(g, x + 30, y + 164, w - 60, 40, i); I.fit(g, `LEVEL ${n}`, x + w / 2, y + 194, w - 100, 27, { col: '#ffe14a' }); } } }); }
         back(); if (top > 0) { if (page > 0) bub(1284, 884, 180, 88, 'ZURÜCK', () => { ui.page = page - 1; ui.open('schlaeger'); }, { s: 32 }); if (page < top) bub(1484, 884, 180, 88, 'MEHR', () => { ui.page = page + 1; ui.open('schlaeger'); }, { s: 32, tail: 1 }); } else str(1330, 878, 340, 100, 'LOS!', () => G.start(), { s: 56 });
       },
@@ -2070,7 +2079,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
             g.save(); g.translate(cx, cy); g.scale(k, k); g.fillStyle = '#0e0e12'; rr(g, -60, -60, 120, 120, 24); g.fill(); g.fillStyle = hot ? '#fff' : !why ? '#ffe14a' : n.col; rr(g, -56, -56, 112, 112, 20); g.fill(); g.fillStyle = l ? n.col : '#fbf6ea'; rr(g, -48, -48, 96, 96, 14); g.fill(); g.fillStyle = 'rgba(255,255,255,.35)'; rr(g, -48, -48, 96, 32, 14); g.fill(); g.imageSmoothingEnabled = s < 0.7; g.drawImage(pic(n.stat), -42, -49, 84, 84);
             if (s > 0.3) { const t = l >= n.max ? 'MAX' : `${l}/${n.max}`; g.fillStyle = '#0e0e12'; rr(g, -40, 33, 80, 34, 12); g.fill(); I.fit(g, t, 0, 59, 68, 25, { col: l >= n.max ? '#7dff9a' : '#fff' }); } if (why === 'arm' && !hot) { g.fillStyle = 'rgba(20,20,30,.42)'; rr(g, -56, -56, 112, 112, 20); g.fill(); } g.restore(); }
           g.restore();
-          I.fit(g, 'SKILLTREE', 36, 66, 520, 60, { align: 'left' }); I.fit(g, `${vis.length} Skills aufgedeckt`, AX + AW, 62, 460, 34, { align: 'right', text: true });
+          I.fit(g, 'SKILLTREE', 36, 66, 520, 60, { align: 'left' }); I.fit(g, `${vis.length} ${vis.length === 1 ? "Skill" : "Skills"} aufgedeckt`, AX + AW, 62, 460, 34, { align: 'right', text: true });
           // rechte Seite
           const X = 1222, WI = 458, n = ui.hover && ui.hover.node || view.sel && vis.includes(view.sel) && view.sel; g.fillStyle = INK; rr(g, X, 34, WI, 108, 26); g.fill(); coin(g, X + 62, 88, 38); I.fit(g, F(C.gold), X + 116, 112, 320, 70, { col: '#ffd21f', align: 'left' });
           I.card(g, X + 2, 168, WI - 6, 690);
@@ -2225,7 +2234,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
 
     // ---------- Bälle ----------
     // Grundschaden: Schläger, Schmiede und Skills. Jeder Abpraller macht den Ball stärker (b.n zählt mit)
-    G.base = () => def.dmg * (1 + sv('schmiede')) * (1 + sv('kraft')) * (1 + sv('groesse') * 0.4) * (1 + cv('kraft')); const chain = b => Math.min(15, b.n || 0);
+    G.base = () => (def.dmg + sv('kraft')) * (1 + sv('schmiede')) * (1 + sv('schub')) * (1 + sv('groesse') * 0.4) * (1 + cv('kraft')); const chain = b => Math.min(15, b.n || 0);
     let bag = [];                                            // Bälle, die nicht im Spiel sind; [0] liegt in der Hand
     let handT = 0;
     function mkBall(type, p, v) { const L = look(), m = new THREE.Mesh(L.geo, L.mat); m.renderOrder = 82; m.scale.setScalar(BR / BR0); scene.add(m); const b = { type, n: 0, floor: 0, m, p: p.clone(), prev: p.clone(), v: v.clone(), g: 4.5, phase: 'toss', cool: 0, rest: 0, age: 0, weak: false, mul: 1, bank: false, tgt: null, hits: null, spin: 0, T: 0, target: V(), tag: '' }; m.position.copy(p); G.balls.push(b); return b; }
@@ -2336,7 +2345,9 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       if (!tap) { soft = 0; if (smash) r.smash++; r.bestCombo = Math.max(r.bestCombo, G.combo); if (G.combo % 15 === 0) { G.fever = 8; sfx.charge(); G.buzz(S.o, 0.8, 160); fx.ring(b.p, '#ff5a2e', 1, 0.5); ui.combo(G.combo, 'FIEBER!', '50 % MEHR SCHADEN', '#ff7a2e'); } else if (G.combo >= 5) ui.combo(G.combo); }
       const kmh = Math.round(sp * 3.6); G.kmh = kmh; r.topKmh = Math.max(r.topKmh, kmh); b.smash = smash; b.perfect = perfect;
       b.phase = dir.z < 0 ? 'out' : 'weak'; b.weak = false; b.cool = 0.16; b.age = 0; b.rest = 0; b.bank = false; b.hits = null; b.side = S.k; b.pierce = st('durch'); b.through = 0; b.shot = false;
-      b.mul = G.base() * (1 + chain(b) * sv('prall')) * (1 + 0.04 * Math.min(25, G.combo - 1)) * (perfect ? 1.5 + cv('perfekt') : 1) * (beat ? 1.25 : 1) * (smash ? 1.3 + sv('wucht') : 1) * (G.fever > 0 ? 1.5 : 1); b.tag = perfect && beat ? 'PERFEKT IM TAKT' : perfect ? 'PERFEKT' : smash ? 'WUCHT' : beat ? 'IM TAKT' : '';
+      // Boni für gutes Spiel (perfekt, Wucht, Takt, Serie, Tempo) wachsen erst mit dem Grundschaden: Bei 1 Schaden bleibt es bei 1
+      const B = G.base(), grow = 1 - 1 / Math.max(1, B), bon = (perfect ? 0.5 : 0) + (beat ? 0.25 : 0) + (smash ? 0.3 : 0) + 0.03 * Math.min(25, G.combo - 1) + (G.fever > 0 ? 0.5 : 0) + clamp((sp - 15) / 20, 0, 1) * 0.6; b.grow = grow;
+      b.mul = B * (1 + bon * grow) * (1 + chain(b) * sv('prall')) * (perfect ? 1 + cv('perfekt') : 1) * (smash ? 1 + sv('wucht') : 1) * (tap ? 0.5 : 1); b.tag = perfect && beat ? 'PERFEKT IM TAKT' : perfect ? 'PERFEKT' : smash ? 'WUCHT' : beat ? 'IM TAKT' : '';
       if (smash) { const col = '#' + BW.speedCol(sp, hC).getHexString(); fx.number(tv.set(b.p.x < 0 ? -1.25 : 1.25, 2.55, -4), kmh + ' KM/H', '', 0.3, col); fx.ring(b.p, col, 0.26, 0.24); G.buzz(S.o, 0.45, 60); }
       const pw = clamp(sp / 32, 0.15, 1); sfx.racket(pw, perfect, G.combo, clamp((swing - 3) / 12, 0, 1)); G.buzz(S.k, clamp((tap ? 0.12 : 0.3 + pw * 0.8) , 0, 1), 35 + pw * 65); if (perfect) G.buzz(S.k, 1, 60, 110);
       fx.ring(b.p, perfect ? '#d8ec3c' : '#ffffff', 0.1 + pw * 0.12, 0.2); fx.shards(b.p, BW.BALLCOL, perfect ? 12 : 5, { x: 0.1, y: 0.1 }, 3 + pw * 3, 0.009); S.bend = 1;
@@ -2347,9 +2358,9 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     // ---------- Aufprall und Schaden ----------
     function strike(b, e, zone) {
       const r = G.run, sp = b.v.length(), weak = b.phase === 'weak'; let d = BW.damage(sp) * (weak ? BW.WEAK * G.base() : b.mul), tag = weak ? '' : b.tag;
-      if (zone === 'plate') { const n = b.smash && !weak ? 2 : 1; for (let i = 0; i < n && e.armor > 0; i++) { const q = e.plates[--e.armor]; fx.shards(tv.copy(e.m.position).add(q.position), '#d3b25a', 12, { x: 1, y: 0.5 }, 5, 0.1); q.removeFromParent(); } sfx.block(e.x / 2.5); sfx.smash(e.x / 2.5, false, 'metall'); if (e.armor <= 0) fx.ring(e.m.position, '#ffe27a', 1.6, 0.4); d *= 0.35; tag = e.armor > 0 ? 'PLATTE AB' : 'OFFEN!'; } if (b.bank && !weak) { d *= 1.5; tag = 'BANDE'; } if (zone === 'block') { d *= 0.12; tag = 'GEBLOCKT'; } if (zone === 'core') { d *= 2.5; tag = 'KERN!'; } d *= boost(b, e);
+      if (zone === 'plate') { const n = b.smash && !weak ? 2 : 1; for (let i = 0; i < n && e.armor > 0; i++) { const q = e.plates[--e.armor]; fx.shards(tv.copy(e.m.position).add(q.position), '#d3b25a', 12, { x: 1, y: 0.5 }, 5, 0.1); q.removeFromParent(); } sfx.block(e.x / 2.5); sfx.smash(e.x / 2.5, false, 'metall'); if (e.armor <= 0) fx.ring(e.m.position, '#ffe27a', 1.6, 0.4); d *= 0.35; tag = e.armor > 0 ? 'PLATTE AB' : 'OFFEN!'; } if (b.bank && !weak) { d *= 1 + 0.5 * (b.grow || 0); tag = 'BANDE'; } if (zone === 'block') { d *= 0.12; tag = 'GEBLOCKT'; } if (zone === 'core') { d *= 2.5; tag = 'KERN!'; } d *= boost(b, e);
       if (b.bank && !weak && zone !== 'block') quest('bande'); if (zone === 'core') quest('kern');
-      const crit = !weak && tag !== 'GEBLOCKT' && Math.random() < 0.03 + sv('krit'); b.n++; if (crit) { d *= 2 + sv('kritmul'); tag = 'KRITISCH!'; r.crits = (r.crits || 0) + 1; }
+      const crit = !weak && tag !== 'GEBLOCKT' && Math.random() < sv('krit'); b.n++; if (crit) { d *= 2 + sv('kritmul'); tag = 'KRITISCH!'; r.crits = (r.crits || 0) + 1; }
       const pw = clamp(d / (e.max * 0.8), 0, 1), pan = e.x / 2.5, dist = -e.z, blk = zone === 'block'; if (blk) sfx.block(pan); else sfx.impact(clamp(sp / 34, 0.1, 1), pan, dist, e.t.mat); e.smashed = b.smash && !weak; e.crit = crit; if (crit) { sfx.crit(pan); fx.ring(b.p, '#ff4fa8', 1.1, 0.35); fx.shards(b.p, '#ff8ad0', 12, { x: 0.15, y: 0.15 }, 6, 0.06); G.buzz(b.side || 'r', 1, 90, 50); G.stop = Math.max(G.stop, 0.05); }
       G.buzz(b.side || 'r', clamp(0.18 + pw * 0.55, 0, 1), 25 + pw * 50); e.push += blk ? 0.05 : Math.min(e.boss ? 0.12 : 1.5, 0.15 + pw * 0.9) * (weak ? 0.4 : 1); e.wv += (e.m.position.y - b.p.y > 0 ? 1 : -1) * (3 + pw * 7); e.wx += clamp((b.p.x - e.x) * -0.8, -0.5, 0.5); e.flash = blk ? 0.25 : 1;
       fx.ring(b.p, blk ? '#c3c9cc' : BW.BALLCOL, 0.4 + pw * 0.8); fx.shards(b.p, e.t.col, blk ? 2 : 5 + Math.round(pw * 9), { x: 0.25, y: 0.25 }, 3 + pw * 3, 0.06); if (sp > 24 && !weak && !blk) G.stop = Math.max(G.stop, 0.035);
@@ -2373,18 +2384,19 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     let later = [];
     function blast(p, rad, d, skip, col, chain) { fx.ring(p, col, rad, 0.45); fx.shards(p, col, 16, { x: 0.5, y: 0.5 }, 7, 0.07); for (const o of [...E.list]) if (o !== skip && !o.dead && o.m.position.distanceTo(p) < rad + o.t.w * 0.3) { o.flash = 1; o.push += 0.4; if (chain) o.chain = 1; G.hurtEnemy(o, d, { color: '#ffb02e' }); if (!o.dead) o.chain = 0; } }
     G.hurtEnemy = function (e, d, o = {}) {
-      if (e.dead) return; const r = G.run; d = Math.max(1, Math.round(d)); e.hp -= d; r.topDmg = Math.max(r.topDmg, d); const k = clamp(d / Math.max(26, e.max * 0.75), o.crit ? 0.6 : 0, 1);
+      if (e.dead) return; const r = G.run; e.part = (e.part || 0) + d + 1e-6; d = Math.floor(e.part); e.part -= d; if (d < 1) return; e.hp -= d;   // Bruchteile sammeln sich am Gegner, angezeigt werden nur ganze Zahlen
+      r.topDmg = Math.max(r.topDmg, d); const k = clamp(d / Math.max(4, e.max) * 0.6, o.crit ? 0.6 : 0, 1);
       const p = o.pos || tv.copy(e.m.position).setX(e.x + (Math.random() - 0.5) * 0.5); fx.number(p, BW.fmt(d), o.tag, o.dot ? 0.05 : k, o.color); if (e.hp <= 0) kill(e);
     };
     // ---------- Gold ----------
     // Der Betrag gehört sofort dir; G.fly ist, was noch durch die Luft fliegt (die Anzeige zählt erst beim Fangen hoch)
-    let multi = 0, multiT = -9, coinN = 0, coinT = -9, soft = 0; G.fly = 0; G.coinPop = 0; const yields = () => (1 + sv('ertrag')) * (1 + cv('gold'));
+    let goldRest = 0, multi = 0, multiT = -9, coinN = 0, coinT = -9, soft = 0; G.fly = 0; G.coinPop = 0; const yields = () => (1 + sv('ertrag')) * (1 + cv('gold'));
     G.pay = function (c, p, n) { C.gold += c; C.earned += c; G.run.gold += c; G.fly += c; fx.coins(p, c, n || clamp(Math.round(3 + Math.log2(1 + c)), 3, 12)); };
-    fx.onCoin = v => { G.fly = Math.max(0, G.fly - v); if (G.time - coinT > 0.7) coinN = 0; coinT = G.time; sfx.coin(coinN++, v >= 5 * BW.coinMul(G.world, 1)); G.coinPop = 0.22; };
+    fx.onCoin = v => { G.fly = Math.max(0, G.fly - v); if (G.time - coinT > 0.7) coinN = 0; coinT = G.time; sfx.coin(coinN++, v >= 4 * BW.coinMul(G.world, 1)); G.coinPop = 0.22; };
     // Mehrfach-Kills, Serie, Wuchtschläge und goldene Gegner erhöhen den Betrag
     function gold(e, p) {
-      multi = G.time - multiT < 1.6 ? multi + 1 : 1; multiT = G.time; const mk = Math.min(2, 1 + (multi - 1) * 0.25), c = Math.max(1, Math.round(e.t.coin * BW.coinMul(G.world, G.wave) * yields() * mk * (1 + Math.min(30, G.combo) * sv('kombo')) * (e.smashed ? 1.2 : 1) * (e.gold ? 5 : 1)));
-      sfx.spill(); fx.number(tv.copy(p).setY(p.y + 0.75), '+' + BW.fmt(c), e.gold ? 'GOLDGEGNER' : multi > 1 ? `GOLD ×${BW.num(mk)}` : e.smashed ? 'WUCHT-GOLD' : '', multi > 2 || e.gold ? 0.6 : 0.3, '#ffd21f'); if (e.gold || e.boss || multi === 4) sfx.jackpot(); if (multi > 1) ui.combo(G.combo, '', multi === 2 ? 'DOPPELT!' : multi === 3 ? 'DREIFACH!' : multi === 4 ? 'VIERFACH!' : `${multi}-FACH!`, '#ffd21f'); G.pay(c, p, e.gold || e.boss ? 16 : 0); if (multi === 2) quest('multi'); if (e.z < -12) quest('fern');
+      multi = G.time - multiT < 1.6 ? multi + 1 : 1; multiT = G.time; const q = BW.coinOf(e.t, G.world, G.wave, e.elite) * BW.coinMul(G.world, G.wave) * yields() * (1 + Math.min(30, G.combo) * sv('kombo')) * (e.gold ? 5 : 1) + goldRest + 1e-6, c = Math.floor(q); goldRest = q - c;   // ohne Skills genau 1 Münze, Bruchteile sammeln sich
+      sfx.spill(); fx.number(tv.copy(p).setY(p.y + 0.75), '+' + BW.fmt(c), e.gold ? 'GOLDGEGNER' : '', multi > 2 || e.gold ? 0.6 : 0.3, '#ffd21f'); if (e.gold || e.boss || multi === 4) sfx.jackpot(); if (multi > 1) ui.combo(G.combo, '', multi === 2 ? 'DOPPELT!' : multi === 3 ? 'DREIFACH!' : multi === 4 ? 'VIERFACH!' : `${multi}-FACH!`, '#ffd21f'); G.pay(c, p, e.gold || e.boss ? 16 : 0); if (multi === 2) quest('multi'); if (e.z < -12) quest('fern');
     }
     // ---------- Erfahrung: Jedes Level bringt einen neuen Schläger und heilt ein Viertel der HP ----------
     G.gainXp = function (x) {
@@ -2393,7 +2405,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     };
     function kill(e) {
       const r = G.run, p = e.m.position.clone(), big = e.boss || e.ai === 'brocken' || e.elite; E.kill(e); r.kills++; C.kills++; gold(e, p); G.gainXp(e.t.coin * BW.KILLXP * BW.xpMul(G.world, G.wave));   // Gold und Erfahrung gibt es nur fürs Besiegen
-      if (C.cards.regen && !e.boss && ++r.rain % (14 - cv('regen') * 2) === 0) { G.pay(Math.max(1, Math.round(12 * BW.coinMul(G.world, G.wave) * yields())), tv.set(e.x, 3.1, e.z), 8); sfx.spill(); ui.combo(G.combo, '', 'GOLDREGEN', '#ffd21f'); } 
+      if (C.cards.regen && !e.boss && ++r.rain % (14 - cv('regen') * 2) === 0) { G.pay(Math.max(1, Math.round(4 * BW.coinMul(G.world, G.wave) * yields())), tv.set(e.x, 3.1, e.z), 8); sfx.spill(); ui.combo(G.combo, '', 'GOLDREGEN', '#ffd21f'); } 
       sfx.smash(e.x / 2.5, big, e.t.mat); fx.shards(p, e.t.col, big ? 70 : 26, { x: e.t.w, y: e.t.h }, big ? 7 : 5, big ? 0.17 : 0.11); fx.ring(p, e.t.col, Math.max(e.t.w, e.t.h) * 1.3, 0.4); G.stop = Math.max(G.stop, big ? 0.1 : 0.04); G.buzz('r', big ? 1 : 0.6, big ? 180 : 60, 30); if (big) G.buzz('l', 0.8, 180);
       if (st('vampir') && r.hp < r.maxHp) { const h = r.maxHp * sv('vampir'); r.hp = Math.min(r.maxHp, r.hp + h); fx.trail(p, '#ff4a5e', 0.2, 0.5); sfx.sip(); }
       if (e.ai === 'bomber') { sfx.smash(e.x / 2.5, true, 'metall'); blast(p, 2.6, e.max * 1.2, null, '#ff5a2e'); }
@@ -2402,25 +2414,25 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       if (e.elite) { sfx.jackpot(); ui.toast(e.name + ' besiegt!', '', '#d8ec3c', 1.2); }
       if (e.boss) { sfx.win(); ui.toast(e.name + ' besiegt!', '', '#d8ec3c', 2.2); for (const o of [...E.orbs]) E.killOrb(o); for (const o of [...E.list]) { fx.shards(o.m.position, o.t.col, 20, { x: o.t.w, y: o.t.h }, 5, 0.1); E.kill(o); } queue = []; }
     }
-    G.orbBack = (e, o) => { quest('retour'); fx.ring(o.p, '#d8ec3c', 1.2); sfx.impact(1, e.x / 2.5, 3, e.t.mat); e.push += 0.5; G.hurtEnemy(e, (e.boss ? e.max * 0.04 : e.max * 0.6) + 10, { tag: 'RETOUR', pos: o.p.clone() }); };
+    G.orbBack = (e, o) => { quest('retour'); fx.ring(o.p, '#d8ec3c', 1.2); sfx.impact(1, e.x / 2.5, 3, e.t.mat); e.push += 0.5; G.hurtEnemy(e, (e.boss ? e.max * 0.04 : e.max * 0.6) + 1, { tag: 'RETOUR', pos: o.p.clone() }); };
     G.hurtPlayer = function (d) {
       const r = G.run; if (G.state !== 'wave') return; d = Math.max(1, Math.round(d)); r.calm = 0; if (r.bubble > 0 && d < 1e8) { r.bubble--; fx.ring(tv.set(0, 1.3, -1), '#8fe6ff', 1.5, 0.5); fx.shards(tv, '#d9f7ff', 14, { x: 0.8, y: 0.8 }, 3, 0.03); sfx.shield(true); G.buzz('l', 0.6, 90); ui.toast('Abgeprallt!', 'Die Schutzblase hat gehalten', '#8fe6ff', 1.1); return; } if (r.shield > 0) { const a = Math.min(r.shield, d); r.shield -= a; d -= a; fx.ring(tv.set(0, 1.2, -1), '#57d8ff', 1.3, 0.35); sfx.shield(r.shield <= 0); G.buzz('l', 0.6, 90); if (d < 1) return; }
       r.hp -= d; hurtK = 1; sfx.hurt(); G.buzz('r', 1, 220); G.buzz('l', 1, 220);
       if (r.hp <= 0 && r.revive > 0) { r.revive--; r.hp = Math.round(r.maxHp * 0.5); sfx.shock(); sfx.win(); fx.ring(tv.set(0, 0.06, -1), '#7dff9a', 7, 0.8, true); for (const e of E.list) { e.push += e.boss ? 2 : 7; e.stun = 1.2; } for (const o of [...E.orbs]) E.killOrb(o); ui.toast('Zweite Chance!', '', '#7dff9a', 1.8); }
       if (r.hp <= 0) { r.hp = 0; over('hp'); }
     };
-    G.breach = function (e) { if (pets.block(e)) return; const p = e.m.position.clone(), boss = e.boss, stay = e.t.dmg && !boss; if (stay) { e.push = 24; e.stun = 1.5; e.cd = 1.4; e.dive = 0; e.grow = 0.4; } else E.kill(e); fx.shards(p.setZ(p.z - 0.4), e.t.col, 18, { x: e.t.w, y: e.t.h }, 3, 0.07); if (!e.t.dmg) return; const d = Math.round(e.t.dmg * BW.dmgMul(G.world, G.wave)); ui.toast(`−${d} HP`, '', '#ff5a2e', 0.8); if (boss) { G.run.revive = 0; G.run.shield = 0; } G.hurtPlayer(boss ? 1e9 : d); };
+    G.breach = function (e) { if (pets.block(e)) return; const p = e.m.position.clone(), boss = e.boss, stay = e.t.dmg && !boss; if (stay) { e.push = 24; e.stun = 1.5; e.cd = 1.4; e.dive = 0; e.grow = 0.4; } else E.kill(e); fx.shards(p.setZ(p.z - 0.4), e.t.col, 18, { x: e.t.w, y: e.t.h }, 3, 0.07); if (!e.t.dmg) return; const d = Math.max(1, Math.round(e.t.dmg * BW.dmgMul(G.world, G.wave))); ui.toast(`−${d} HP`, '', '#ff5a2e', 0.8); if (boss) { G.run.revive = 0; G.run.shield = 0; } G.hurtPlayer(boss ? 1e9 : d); };
     let hurtK = 0;
     function takeBonus() {
       bonus.visible = false; bonusCd = 15 + Math.random() * 8; fx.ring(bonus.position, '#ffc62e', 1.3, 0.5); fx.shards(bonus.position, '#ffc62e', 20, { x: 0.2, y: 0.5 }, 5, 0.07); sfx.buy(); G.buzz('r', 0.8, 120);
-      const c = Math.round((1.5 + sv('scheibe')) * 6 * BW.coinMul(G.world, G.wave) * yields()); G.pay(c, bonus.position); ui.toast('Volltreffer!', `+${BW.fmt(c)} Gold`, '#ffc62e', 1.2);
+      const c = Math.round((1.5 + sv('scheibe')) * BW.coinMul(G.world, G.wave) * yields()); G.pay(c, bonus.position); ui.toast('Volltreffer!', `+${BW.fmt(c)} Gold`, '#ffc62e', 1.2);
     }
 
     // ---------- Runden ----------
     // Eine Runde läuft ohne Pause durch: Welle 1 bis 5, dann der Endboss. Sie endet, wenn alle Bälle weg sind oder die HP auf 0 fallen
     let queue = [], gapT = 0, endT = 0, hintT = 0, label = null;
     G.left = () => queue.length + E.list.length; G.boss = () => G.wave > BW.WAVES;
-    G.maxHp = () => Math.round((100 + sv('hp')) * (1 + cv('hp')));
+    G.maxHp = () => Math.round((BW.HP + sv('hp')) * (1 + cv('hp')));
     function cleanup(keepToast) { E.clear(); for (const b of [...G.balls]) drop(b); for (const q of lying) scene.remove(q); lying.length = 0; ballT = 0; bag = []; G.fever = 0; bonus.visible = false; queue = []; later = []; fx.cash(); G.fly = 0; multi = soft = 0; if (!keepToast) ui.clearToast(); }
     function setTheme(w) { room.theme(BW.world(w).theme, door.k < 0.01 && !G.noDoor, Math.min(20, 13 + Math.floor((w % 10) * 0.7))); fx.dustCol(BW.look(BW.world(w).theme).floor); }
     const song = () => G.boss() ? (G.world % 2 ? 'suse' : 'melodic') : BW.world(G.world).songs[G.wave > 3 ? 1 : 0];
@@ -2430,8 +2442,8 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       const all = T.reduce((a, [, n]) => a + n, 0); T.forEach(([id, n], t) => { for (let i = 0; i < n; i++) q.push({ id, at: (i + 0.5 + Math.random() * 0.5) / n + (t ? 0.06 : 0) }); }); q.sort((a, b) => a.at - b.at);
       if (k >= 4 && !boss) { const L = T.filter(([id]) => D[id].hp > 22 && !['schlange', 'werfer'].includes(D[id].ai)), id = L[Math.floor(Math.random() * L.length)][0]; q.splice(Math.floor(q.length * 0.7), 0, { id, elite: 1 }); }
       if (k >= 3 && (boss || Math.random() < 0.6)) q.splice(Math.floor(q.length * 0.6), 0, { id: 'herz' });
-      for (const s of q) { const t = D[s.id]; s.gap = (0.9 + Math.min(3, t.hp / 26) * 1.15) * Math.max(0.55, 1.2 - 0.07 * k - 0.05 * Math.min(w, 6)) * (0.8 + Math.random() * 0.4) * (boss ? 5 : 1.1); if (!s.elite && s.id !== 'herz') s.gold = Math.random() < sv('glueck'); }
-      if (!boss) q.forEach((s, i) => { s.hpK = BW.RAMP[0] * Math.pow(BW.RAMP[1] / BW.RAMP[0], i / Math.max(1, q.length - 1)); });   // die ersten einer Welle fallen schnell, die letzten sind die zähesten
+      for (const s of q) { const t = D[s.id]; s.gap = (0.9 + Math.min(3, t.hp / 26) * 1.15) * Math.max(0.55, 1.2 - 0.07 * k - 0.05 * Math.min(w, 6)) * (0.8 + Math.random() * 0.4) * (boss ? 5 : BW.GAP); if (!s.elite && s.id !== 'herz') s.gold = Math.random() < sv('glueck'); }
+      if (!boss) q.forEach((s, i) => { if (w + k === 1) return; s.hpK = BW.RAMP[0] * Math.pow(BW.RAMP[1] / BW.RAMP[0], i / Math.max(1, q.length - 1)); });   // die ersten einer Welle fallen schnell, die letzten sind die zähesten
       if (boss) q.unshift({ id: B.boss, gap: 9 }); return q;
     }
     function news() { for (const s of new Set(queue.map(q => q.id))) if (!C.seen[s] && BW.ENEMIES[s].text) { C.seen[s] = 1; ui.toast('Neu: ' + BW.ENEMIES[s].name, BW.ENEMIES[s].text, '#ffe14a', 2); } }
@@ -2495,7 +2507,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
         G.fever = Math.max(0, G.fever - real); handT = Math.max(0, handT - real);
         // Zu lange Wellen: Irgendwann werden die Gegner ungeduldig und immer schneller
         const h0 = G.rush; G.heatT += dt; G.rush = 1 + clamp((G.heatT - G.patience) / 35, 0, 4); if (h0 === 1 && G.rush > 1) { ui.toast('Endspurt!', 'Die Gegner werden immer schneller', '#ff8a5c', 2); sfx.charge(); }
-        const r = G.run; r.t += real; r.hp = Math.min(r.maxHp, r.hp + sv('regen') * dt); if ((r.calm += dt) > 8 && r.shield < r.maxShield) { if (r.shield <= 0) sfx.shieldUp(); r.shield = Math.min(r.maxShield, r.shield + r.maxShield * dt / 2.5); }
+        const r = G.run; r.t += real; r.hp = Math.min(r.maxHp, r.hp + sv('regen') * 0.1 * dt); if ((r.calm += dt) > 8 && r.shield < r.maxShield) { if (r.shield <= 0) sfx.shieldUp(); r.shield = Math.min(r.maxShield, r.shield + r.maxShield * dt / 2.5); }
         gapT -= dt; if (queue.length && E.list.length < BW.FIELD && (gapT <= 0 || (!E.list.length && gapT < 8 && G.time > 1 && (gapT -= dt * 3) <= 0))) { const s = queue.shift(), t = BW.ENEMIES[s.id], sp = t.boss ? 'boss' : s.elite ? 'elite' : A.spooky.includes(t.ai) ? t.ai : t.ai === 'brocken' ? 'mauer' : ''; if (sp) { sfx.spook(sp, (Math.random() - 0.5) * 1.2); G.buzz('l', 0.3, 300); if (sp === 'boss' || sp === 'elite') G.buzz('r', 0.5, 500); } E.spawn(s.id, { gold: s.gold, elite: !!s.elite, name: s.elite ? 'Anführer: ' + t.name : undefined, hpK: t.boss ? BW.BOSSHP : (s.hpK || 1) * (s.elite ? 2.2 : 1) }); gapT = s.gap; }
         // Ballmaschine
         if (st('maschine')) { const M = BW.machine(st('maschine'), sv('maschine')); machK = Math.max(0, machK - dt * 5); if ((machT -= dt) <= 0) { const L = E.list.filter(e => !e.ghost && !(e.core && e.open < 0.6)), e = L.sort((a, b) => b.z - a.z)[0]; if (e) { machT = M.t; machK = 1; const o = tv.set(0, 0.62, -0.3).applyMatrix4(mach.matrixWorld).clone(), v = E.aim(e, V(), o.distanceTo(e.m.position) / 26).sub(o).normalize(); mach.userData.a = Math.atan2(-v.x, -v.z); const b = mkBall('normal', o, v.multiplyScalar(26)); Object.assign(b, { temp: true, phase: 'out', g: 0, cool: 9, tgt: e, mul: G.base() * M.k, side: 'l', pierce: 0, through: 0 }); fx.ring(o, '#ffe14a', 0.25, 0.2); sfx.pop(); } else machT = 0.3; } mach.rotation.y += ((mach.userData.a || 0) - mach.rotation.y) * Math.min(1, dt * 12); mach.userData.barrel.position.z = machK * 0.08; }
