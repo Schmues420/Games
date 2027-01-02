@@ -206,16 +206,19 @@ BW.WAVES = 5;                                     // danach kommt der Endboss (W
 // Nach Welt 10 geht es mit Welt 11 weiter: dieselben Hallen in ihrer zweiten Fassung, aber viel stärker
 BW.world = w => { const n = BW.WORLDS.length, b = BW.WORLDS[w % n], r = Math.floor(w / n); return Object.assign({}, b, { n: w + 1, name: r ? `${b.name} ${['II', 'III', 'IV', 'V'][r - 1] || r + 1}` : b.name, theme: r % 2 ? b.dark : b.theme }); };
 // Wachstum: w = Welt ab 0, k = Welle 1 bis 5, 6 = Endboss
-BW.hpMul = (w, k) => 3.3 * Math.pow(15.5, Math.min(w, 4)) * Math.pow(19, Math.max(0, w - 4)) * Math.pow(1.5, k - 1);
+BW.hpMul = (w, k) => 170 * Math.pow(26, Math.min(w, 3)) * Math.pow(20, Math.max(0, w - 3)) * Math.pow(1.6, k - 1);
 BW.coinMul = (w, k) => 2.3 * Math.pow(3, w) * (1 + 0.14 * (k - 1));
 BW.xpMul = (w, k) => Math.pow(1.75, w) * (1 + 0.08 * (k - 1));
-BW.dmgMul = (w, k) => 1.5 * Math.pow(1.36, w) * (1 + 0.06 * (k - 1));
+BW.dmgMul = (w, k) => 2.4 * Math.pow(1.36, w) * (1 + 0.06 * (k - 1));
 BW.spdMul = (w, k) => Math.min(1.35, 0.62 + 0.07 * Math.min(w, 9) + 0.02 * (k - 1));   // anfangs gemütlich: viele Ballwechsel auf große Entfernung
 BW.BOSSHP = 0.5;
+BW.RUSH = [45, 90];                                  // Sekunden, bis die Gegner einer Welle (oder der Endboss) immer schneller werden
+BW.HITGOLD = 0.6; BW.HITXP = 0.4; BW.HITMIN = 1;                   // Anteil von Gold und Erfahrung, den schon die Treffer bringen
+BW.BALLS = 3;                                       // Bälle je Runde ohne Skills und Karten
 BW.waveGold = (w, k) => Math.round((k > BW.WAVES ? 90 : 12 + 7 * k) * Math.pow(3, w));
 BW.waveXp = (w, k) => Math.round((k > BW.WAVES ? 40 : 4 + 3 * k) * Math.pow(1.75, w));
 // Erfahrung von Level l bis l + 1
-BW.needXp = l => Math.round(42 * Math.pow(l, 0.35) * Math.pow(1.37, l - 1));
+BW.needXp = l => Math.round(100 * Math.pow(l, 0.35) * Math.pow(1.37, l - 1));
 
 // ---------- Einstellungen und Spielstand (nur in diesem Browser) ----------
 const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return d; } };
@@ -224,8 +227,9 @@ BW.set = load('ballwand-set', { left: false, aim: 2, music: 0.7, sfx: 1, buzz: 1
 BW.saveSet = () => store('ballwand-set', BW.set);
 // Der eine Spielstand. world = Welt der nächsten Runde, open = höchste offene Welt, best[w] = höchste erreichte Welle, racket = Level des Schlägers in der Hand
 BW.fresh = () => ({ gold: 0, level: 1, xp: 0, world: 0, open: 0, best: {}, racket: 1, tree: {}, quests: {}, stars: 0, cards: {}, draw: null, seen: {}, rounds: 0, kills: 0, earned: 0, topKmh: 0, topDmg: 0, topCombo: 0, time: 0 });
-BW.loadSave = () => { const C = load('ballcremental-2', BW.fresh()); if (C.tree.doppel) { for (let i = 0; i < C.tree.doppel; i++) C.gold += Math.round(4840 * Math.pow(2.2, i)); delete C.tree.doppel; } return C; };   // den früheren zweiten Schläger gibt es nicht mehr, das Gold kommt zurück
-BW.save = C => store('ballcremental-2', C);
+// Neuer Spielstand seit dem langsameren Fortschritt. Der alte (ballcremental-2) bleibt unangetastet im Browser liegen
+BW.loadSave = () => load('ballcremental-3', BW.fresh());
+BW.save = C => store('ballcremental-3', C);
 
 </script>
 <script>
@@ -263,7 +267,7 @@ BW.save = C => store('ballcremental-2', C);
     vampir: { name: 'Vampir', about: 'Jeder zerstörte Gegner heilt dich.', v: 0.02, m: 1.2, text: v => `+${pc(v)} deiner HP je Gegner` },
     rettung: { name: 'Zweite Chance', about: 'Bei 0 HP stehst du mit halben HP wieder auf.', v: 1, m: 3, text: v => `+${v}-mal pro Runde` },
     ball: { name: 'Extraball', about: 'Du startest mit einem Ball mehr. Solange einer übrig ist, geht die Runde weiter.', v: 1, m: 3, text: v => `+${plural(v, 'Ball', 'Bälle')}` },
-    netz: { name: 'Fangnetz', about: 'Rettet verfehlte Bälle, bevor sie verloren sind.', v: 1, m: 1.4, gr: 2.2, text: v => `+${plural(v, 'geretteter Ball', 'gerettete Bälle')} pro Runde` },
+    netz: { name: 'Sprungnetz', about: 'Verfehlte Bälle federn noch einmal zu dir hoch, statt liegen zu bleiben.', v: 1, m: 1.4, gr: 2.2, text: v => `+${plural(v, 'geretteter Ball', 'gerettete Bälle')} pro Runde` },
     maschine: { name: 'Ballmaschine', about: 'Steht neben dir und schießt von allein auf Gegner. Jede Stufe macht sie stärker und schneller.', v: 0.08, m: 1.6, text: v => `+${pc(v)} deines Grundschadens je Schuss` },
     rudel: { name: 'Ballsturm', about: 'Je mehr Bälle gleichzeitig im Spiel sind, desto mehr Schaden machen alle.', v: 0.05, m: 1.2, text: v => `+${pc(v)} Schaden je Ball im Spiel` },
   };
@@ -419,7 +423,7 @@ BW.save = C => store('ballcremental-2', C);
     K('bande', 'Bandenprofi', 'prall', '#c9a8ff', 0.4, v => `+${pc(v)} Schaden nach einem Abpraller an der Wand`),
     K('boss', 'Königsmörder', 'krone', '#ffc21f', 0.3, v => `+${pc(v)} Schaden gegen Endbosse und Anführer`),
     K('letzter', 'Letzter Ball', 'letzter', '#ff8a8a', 0.4, v => `+${pc(v)} Schaden, solange du nur noch einen Ball hast`),
-    K('bumerang', 'Bumerang', 'bumerang', '#ffb35c', 1, v => `Ein verlorener Ball kommt nach ${55 - v * 10} Sekunden zurück`),
+    K('bumerang', 'Bumerang', 'bumerang', '#ffb35c', 0.12, v => `${pc(v)} Chance, dass ein verfehlter Ball noch einmal zu dir fliegt`),
     K('schwein', 'Sparschwein', 'schwein', '#ff9ac8', 1, v => `${v + 1}-faches Gold für jede geschaffte Welle`),
     K('perfekt', 'Perfektionist', 'scheibe', '#ff8a8a', 0.35, v => `+${pc(v)} Schaden bei perfekten Treffern`),
     K('schnecke', 'Schneckentempo', 'schnecke', '#a8e08a', 0.08, v => `Alle Gegner sind ${pc(v)} langsamer`),
@@ -2078,7 +2082,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       },
       help() {
         const L = G.vr ? [['HOCHWERFEN', 'Zeigefinger oder Greiftaste der linken Hand halten, Hand nach oben schwingen und loslassen.'], ['SCHLAGEN', 'Mit dem Schläger durchziehen, in Richtung Gegner. Je schneller der Schwung, desto mehr Schaden.']] : [['HOCHWERFEN', 'Leertaste oder rechte Maustaste: Die linke Hand wirft den Ball hoch.'], ['SCHLAGEN', 'Schläger mit der Maus zum Ball führen und klicken. Länger halten für mehr Wucht.']];
-        L.push(['RUNDE', 'Fünf Wellen, dann ein Endboss. Besiegst du ihn, öffnet sich hinter dem Tor die nächste Welt.'], ['ENDE', 'Verfehlst du einen Ball und er fällt herunter, ist er weg. Ohne Ball oder mit 0 HP ist die Runde vorbei.'], ['GOLD', 'Fällt aus Gegnern und fliegt in die Anzeige oben. Du behältst es immer und gibst es im Skilltree aus.'], ['LEVEL', 'Gegner bringen Erfahrung. Jeder Levelaufstieg bringt sofort einen neuen, stärkeren Schläger.'], ['QUEST', 'Jede Welt hat eine. Fehlt dir noch eine, geh einfach in die alte Welt zurück. Belohnung: eine Sternkarte.'], ['AUTOMAT', `Macht aus einer Sternkarte drei Karten. Eine davon behältst du für immer. ${G.vr ? 'Stick drücken' : 'P drücken'} macht Pause.`]);
+        L.push(['RUNDE', 'Schaffst du alle fünf Wellen und den Endboss in einer Runde, öffnet sich die nächste Welt. Sonst geht es wieder bei Welle 1 los.'], ['ENDE', 'Kein Ball kommt auf die Hand zurück. Liegen alle Bälle am Boden oder hast du 0 HP, ist die Runde vorbei.'], ['GOLD', 'Fällt aus Gegnern und fliegt in die Anzeige oben. Du behältst es immer und gibst es im Skilltree aus.'], ['LEVEL', 'Gegner bringen Erfahrung. Jeder Levelaufstieg bringt sofort einen neuen, stärkeren Schläger.'], ['QUEST', 'Jede Welt hat eine. Fehlt dir noch eine, geh einfach in die alte Welt zurück. Belohnung: eine Sternkarte.'], ['AUTOMAT', `Macht aus einer Sternkarte drei Karten. Eine davon behältst du für immer. ${G.vr ? 'Stick drücken' : 'P drücken'} macht Pause.`]);
         paint = g => { title(g, 'SO GEHT’S'); L.forEach(([a, b], i) => { const y = 156 + i * 88; I.brush(g, 56, y, 400, 70, i); I.fit(g, a, 256, y + 52, 320, 36, { col: '#fff' }); g.fillStyle = INK; g.font = I.T(35); g.textAlign = 'left'; I.wrap(g, b, 486, y + 30, 1180, 41, 2); }); }; zurueck();
       },
       settings() {
@@ -2101,7 +2105,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
           let lv = R.level0, xp = R.xp0 + R.xp * k; while (xp >= BW.needXp(lv)) { xp -= BW.needXp(lv); lv++; } xpBar(g, 60, 606, w, 66, lv, xp); if (lv > R.level0) { const d = BW.racketAt(lv); racketPic(g, d, 60 + w - 70, 742, 0.9); I.fit(g, lv - R.level0 > 1 ? `${lv - R.level0} NEUE SCHLÄGER` : 'NEUER SCHLÄGER', 60 + w - 140, 720, 440, 28, { align: 'right', col: '#c23a14' }); I.fit(g, d.name.toUpperCase(), 60 + w - 140, 764, 440, 38, { align: 'right' }); }
           if (!R.fresh) [['BESIEGT', R.kills], ['LÄNGSTE SERIE', '×' + R.combo], ['SCHNELLSTER BALL', R.kmh + ' km/h'], ['GRÖSSTER SCHADEN', F(R.dmg)]].forEach(([a, b], i) => { I.fit(g, a, 930 + (i % 2) * 400, 214 + Math.floor(i / 2) * 62, 200, 22, { align: 'left', col: '#55596a' }); I.fit(g, String(b), 1300 + (i % 2) * 366, 216 + Math.floor(i / 2) * 62, 158, 34, { align: 'right' }); }); else I.fit(g, 'NEUE WELT!', 1270, 300, 760, 62, { col: '#c23a14' });
           const Q = R.quest || BW.quest(R.world); R.fresh ? questChip(g, 900, 742, 768, Q, R.q, R.star, !R.quest || R.star) : questChip(g, 60, 740, 860, Q, R.q, R.star, !R.quest || R.star);
-          if (!R.won) { I.fit(g, R.why === 'ball' ? 'Extrabälle und ein Fangnetz gibt es im Skilltree.' : R.why === 'hp' ? 'Mehr Schaden hilft: im Skilltree Schlagkraft und Schmiede ausbauen.' : 'Alles, was du verdient hast, gehört dir.', 64, 716, 860, 32, { align: 'left', text: true }); }
+          if (!R.won) { I.fit(g, R.why === 'ball' ? 'Alle Bälle liegen. Extrabälle und ein Sprungnetz gibt es im Skilltree.' : R.why === 'hp' ? 'Mehr Schaden hilft: im Skilltree Schlagkraft und Schmiede ausbauen.' : 'Alles, was du verdient hast, gehört dir.', 64, 716, 860, 32, { align: 'left', text: true }); }
         };
         if (R.fresh) worldCard(900, 336, 768, 394, R.world + 1, { show: 1 });
         bub(60, 812, 230, 150, 'MENÜ', () => G.toMenu(), { s: 42 }); C.stars ? (iconBtn(318, 812, 440, 150, 'SKILLTREE', 'baum', treeSub(nb), () => ui.open('tree'), nb), iconBtn(780, 812, 368, 150, 'AUTOMAT', 'automat', 'Sternkarte einwerfen', () => ui.open('automat'), C.stars)) : iconBtn(318, 812, 828, 150, 'SKILLTREE', 'baum', treeSub(nb), () => ui.open('tree'), nb); str(1172, 804, 500, 168, R.won ? `WELT ${C.world + 1}!` : 'NOCHMAL', () => G.start(), { s: 72 });
@@ -2223,14 +2227,16 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     let handT = 0;
     function mkBall(type, p, v) { const L = look(), m = new THREE.Mesh(L.geo, L.mat); m.renderOrder = 82; m.scale.setScalar(BR / BR0); scene.add(m); const b = { type, n: 0, floor: 0, m, p: p.clone(), prev: p.clone(), v: v.clone(), g: 4.5, phase: 'toss', cool: 0, rest: 0, age: 0, weak: false, mul: 1, bank: false, tgt: null, hits: null, spin: 0, T: 0, target: V(), tag: '' }; m.position.copy(p); G.balls.push(b); return b; }
     function drop(b) { const i = G.balls.indexOf(b); if (i >= 0) G.balls.splice(i, 1); scene.remove(b.m); b.gone = true; }
-    function toBag(b) { drop(b); if (b.temp) return; bag.push(b.type); if (bag.length === 1) { handT = 0.12; G.buzz('l', 0.35, 25); } sfx.home(); }
-    // Ein verfehlter Ball ist heruntergefallen: Das Fangnetz rettet ihn, sonst ist er für diese Runde weg. Ohne Ball ist die Runde vorbei
-    G.inPlay = () => G.balls.reduce((n, b) => n + (b.temp || b.phase === 'home' ? 0 : 1), 0); G.inHand = () => G.ballsLeft() - G.inPlay();   // für die Anzeige
+    // Kein Ball kommt je in die Hand zurück. Wer liegen bleibt, ist für diese Runde weg. Liegen alle, ist die Runde vorbei
+    const lying = [], lyMat = new THREE.MeshStandardMaterial({ color: '#8d93a3', roughness: 0.9 }); let ballT = 0;
+    G.inPlay = () => G.balls.reduce((n, b) => n + (b.temp ? 0 : 1), 0); G.inHand = () => G.ballsLeft() - G.inPlay();   // für die Anzeige
     G.ballsLeft = () => bag.length + G.balls.filter(b => !b.temp).length;
     function lose(b) {
-      const r = G.run, p = b.p.clone().setY(0.1); drop(b); if (b.temp) return; G.combo = 0; fx.ring(p, '#ff4a30', 0.9, 0.5, true); fx.shards(p, W.col, 14, { x: 0.1, y: 0.1 }, 3, 0.03);
-      if (r.net > 0) { r.net--; bag.push('normal'); if (bag.length === 1) handT = 0.5; sfx.net(); ui.toast('Fangnetz!', r.net ? `Rettet noch ${r.net} ${r.net === 1 ? 'Ball' : 'Bälle'}` : 'Das war die letzte Rettung', '#7dff9a', 1.3); return; }
-      r.lost++; if (G.boss()) r.lostBoss = 1; if (C.cards.bumerang) later.push({ t: 55 - cv('bumerang') * 10, f: () => { bag.push('normal'); if (bag.length === 1) handT = 0.3; sfx.home(); sfx.swish(0.3); ui.toast('Ball zurück!', 'Der Bumerang hat ihn geholt', '#ffb35c', 1.2); } }); sfx.ballLost(); G.buzz('r', 0.9, 200); G.buzz('l', 0.9, 200); const n = G.ballsLeft(); if (!n) over('ball'); else ui.toast('Ball weg!', n === 1 ? 'Das ist dein letzter Ball' : `Noch ${n} Bälle`, '#ff8a5c', 1.3);
+      if (b.temp) return drop(b); const r = G.run, save = r.net > 0 ? 1 : Math.random() < cv('bumerang') ? 2 : 0;
+      if (save) { if (save === 1) r.net--; b.missed = 0; b.floor = 0; b.rest = 0; b.age = 0; b.p.y = Math.max(b.p.y, 0.15); sendBack(b, 0.5); sfx.net(); fx.ring(b.p, '#7dff9a', 0.9, 0.5, true); ui.toast(save === 1 ? 'Sprungnetz!' : 'Bumerang!', 'Der Ball kommt noch einmal', '#7dff9a', 1.2); return; }
+      const p = b.p.clone().setY(0.1); drop(b); G.combo = 0; fx.ring(p, '#ff4a30', 0.9, 0.5, true); fx.shards(p, W.col, 14, { x: 0.1, y: 0.1 }, 3, 0.03);
+      const q = new THREE.Mesh(b.m.geometry, lyMat); q.position.set(p.x, BR, Math.min(p.z, R.back - BR)); q.scale.copy(b.m.scale); scene.add(q); lying.push(q);
+      r.lost++; if (G.boss()) r.lostBoss = 1; sfx.ballLost(); G.buzz('r', 0.9, 200); G.buzz('l', 0.9, 200); const n = G.ballsLeft(); ui.toast(n ? 'Ball liegt!' : 'Alle Bälle liegen!', !n ? '' : n === 1 ? 'Das ist dein letzter Ball' : `Noch ${n} Bälle`, '#ff8a5c', 1.3);
     }
     G.hasBall = () => bag.length > 0 && handT <= 0;
     G.toss = function (vel) {                                // vel = Schwung der linken Hand beim Loslassen
@@ -2256,7 +2262,6 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
 
     function stepBall(b, dt) {
       b.prev.copy(b.p); b.cool = Math.max(0, b.cool - dt);
-      if (b.phase === 'home') { b.T += dt / 0.24; const k = Math.min(1, b.T); b.p.lerpVectors(b.from, handBall.position, k * k); b.m.position.copy(b.p); fx.trail(b.p, '#2f7bff', 0.04, 0.15); outline(b.p, 0); if (k >= 1) toBag(b); return; }
       b.age += dt; const kin = b.phase === 'back' && b.T > 0; if (kin) flyBack(b, dt); const n = Math.max(1, Math.ceil(b.v.length() * dt / 0.09)), h = dt / n; if (b.phase === 'weak') b.v.multiplyScalar(1 - Math.min(0.5, dt * 0.55)); if (b.phase === 'out') home(b, dt);
       for (let i = 0; i < n && !b.gone && !kin; i++) {
         b.v.y -= b.g * h; b.p.addScaledVector(b.v, h); const p = b.p, v = b.v, mx = R.w / 2 - 0.16 - BR; let hit = false;
@@ -2265,7 +2270,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
         if (p.y > R.h - BR - 0.1) { p.y = R.h - BR - 0.1; v.y *= -0.7; hit = 'decke'; }
         if (hit) { bounceSound(b, hit); if (b.phase === 'out' && hit !== 'boden') b.n++; if (b.phase === 'out' && !b.bank) { b.bank = true; b.tgt = null; b.g = 2.6; } }   // ab jetzt fliegt der Ball ohne Zielhilfe
         if (p.z > R.back - BR && v.z > 0) {                    // Ballwand hinter dem Spieler
-          p.z = R.back - BR; bounceSound(b, 'ballwand'); if (b.phase === 'toss') { b.rest = 1; v.z *= -0.5; break; }
+          p.z = R.back - BR; bounceSound(b, 'ballwand'); if (b.phase === 'toss') { v.z *= -0.5; break; }
           // verfehlt: Der Ball springt noch einmal hoch von der Wand zurück. Wer ihn jetzt erwischt, rettet ihn
           if (!b.missed) { b.missed = 1; b.floor = 0; b.missT = 0; if (G.combo > 2) ui.combo(0, 'SERIE WEG', '', '#c3c9cc'); G.combo = 0; sfx.miss(); }
           b.phase = 'weak'; b.g = 4.5; v.z = -4.6; v.y = 3.4; v.x = clamp(v.x, -0.5, 0.5) - p.x * 0.35;
@@ -2279,9 +2284,9 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       const c = '#' + BW.speedCol(sp, hC).getHexString(); outline(b.p, sp, b.phase === 'back'); if (sp > 5) { const m = sp * dt / 0.16; for (let i = 0; i < Math.min(4, m); i++) { fxp.lerpVectors(b.p, b.prev, i / Math.max(1, m)); fx.trail(fxp, c, (0.026 + Math.min(0.045, sp * 0.0016)) * (G.fever > 0 ? 1.7 : 1), 0.22); } }
       fx.shadow(b.p.x, b.p.z, 0.22, 0.22);
       const slowV = Math.hypot(b.v.x, b.v.z); if (b.missed) { if ((b.missT += dt) > 2.6 || b.p.z < -3.5) lose(b); return; }
-      if (b.phase === 'toss') { if (b.p.y < 0.6 && b.v.y < 0) b.rest = 1; if (b.rest > 0.15 || b.age > 4) { b.phase = 'home'; b.T = 0; b.from = b.p.clone(); } }   // nicht getroffener Aufschlag kommt zurück in die Hand
-      else if (b.phase === 'back') { if (b.T < -0.9) { b.phase = 'weak'; b.missed = 1; b.missT = 1; } }
-      else { b.rest = slowV < 4.5 ? b.rest + dt : 0; if (b.rest > 0.15 || b.age > 4.5) sendBack(b); }   // liegen geblieben: kommt von allein wieder
+      if (b.phase === 'back') { if (b.T < -0.9) { b.phase = 'weak'; b.missed = 1; b.missT = 1; } return; }
+      if (b.temp) { if (b.age > 4.5) drop(b); return; }
+      b.rest = b.p.y < BR + 0.03 && Math.abs(b.v.y) < 0.4 && (slowV < 3 || b.phase === 'toss') ? b.rest + dt : 0; if (b.rest > 0.4 || b.age > 9) lose(b);   // liegen geblieben
     }
     const fxp = V();
 
@@ -2346,14 +2351,14 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       G.buzz(b.side || 'r', clamp(0.18 + pw * 0.55, 0, 1), 25 + pw * 50); e.push += blk ? 0.05 : Math.min(e.boss ? 0.12 : 1.5, 0.15 + pw * 0.9) * (weak ? 0.4 : 1); e.wv += (e.m.position.y - b.p.y > 0 ? 1 : -1) * (3 + pw * 7); e.wx += clamp((b.p.x - e.x) * -0.8, -0.5, 0.5); e.flash = blk ? 0.25 : 1;
       fx.ring(b.p, blk ? '#c3c9cc' : BW.BALLCOL, 0.4 + pw * 0.8); fx.shards(b.p, e.t.col, blk ? 2 : 5 + Math.round(pw * 9), { x: 0.25, y: 0.25 }, 3 + pw * 3, 0.06); if (sp > 24 && !weak && !blk) G.stop = Math.max(G.stop, 0.035);
       // Jeder Treffer bringt schon etwas Gold und Erfahrung, je nachdem wie viel Leben er kostet
-      if (!blk && e.t.coin > 2) { const q = Math.min(1, d / e.max) * e.t.coin; G.pay(Math.max(1, Math.round(q * 0.3 * BW.coinMul(G.world, G.wave) * yields())), b.p, 2); G.gainXp(q * 0.2 * BW.xpMul(G.world, G.wave)); }
+      if (!blk && e.t.coin > 2) { const q = Math.min(1, d / e.max) * e.t.coin; G.pay(Math.max(1, Math.round((BW.HITMIN + q * BW.HITGOLD) * BW.coinMul(G.world, G.wave) * yields())), b.p, 2); G.gainXp((BW.HITMIN * 0.4 + q * BW.HITXP) * BW.xpMul(G.world, G.wave)); }
       if (!blk && !b.temp && C.cards.regen && ++r.rain % (14 - cv('regen') * 2) === 0) { G.pay(Math.max(1, Math.round(3 * BW.coinMul(G.world, G.wave) * yields())), tv.set(e.x, 3.1, e.z), 8); sfx.spill(); ui.combo(G.combo, '', 'GOLDREGEN', '#ffd21f'); }
       const p = b.p.clone(); G.hurtEnemy(e, d, { tag, pos: p, color: crit ? '#ff4fa8' : undefined, crit });
       // Blitzeinschlag aus dem Skilltree: jeder soundsovielte Aufprall
       if (!weak && !blk && !b.temp && st('blitz') && ++r.impacts % BW.boltN(st('blitz')) === 0) { const k = st('blitz'), L = near(p, 6.5, null, 1 + Math.ceil(k / 2)); if (L.length) { sfx.bolt(pan); for (const o of L) { const q = o.m.position.clone(); fx.bolt(tv.set(q.x + (Math.random() - 0.5) * 0.8, R.h, q.z - 0.3), q); fx.ring(q, '#ffe14a', 0.9, 0.3); o.flash = 1; G.hurtEnemy(o, d * (0.38 + sv('blitz')) / (crit ? 2 + sv('kritmul') : 1), { color: '#ffe14a', pos: q }); } } }
       // Durchschlag: Ziel zerstört, der Ball fliegt fast ungebremst weiter
       if (!weak && !blk && e.dead && b.pierce > 0 && !b.temp) { b.pierce--; b.through++; (b.hits = b.hits || new Set()).add(e); b.tgt = null; b.v.multiplyScalar(0.94); b.v.y = Math.max(b.v.y, -0.5); sfx.pierce(pan); fx.ring(p, '#b56bff', 0.9, 0.4); fx.ring(p, '#ffffff', 0.5, 0.25); if (b.through > 1) ui.combo(G.combo, '', `DURCHSCHLAG ×${b.through}`, '#c98bff'); return; }
-      if (weak) { b.v.z = Math.abs(b.v.z) * 0.35; b.v.y = 1.5; b.v.x += (Math.random() - 0.5) * 1.5; b.p.z += 0.12; b.phase = 'weak'; b.rest = 0.05; } else sendBack(b);
+      if (b.missed) { b.v.z = Math.abs(b.v.z) * 0.35; b.v.y = 1.5; b.p.z += 0.12; } else sendBack(b);
     }
     // die n nächsten lebenden Gegner im Umkreis, ohne die aus skip
     const near = (p, rad, skip, n) => E.list.filter(o => !o.dead && !o.ghost && !(skip && skip.has(o)) && o.m.position.distanceTo(p) < rad).sort((a, b) => a.m.position.distanceTo(p) - b.m.position.distanceTo(p)).slice(0, n);
@@ -2403,7 +2408,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       if (r.hp <= 0 && r.revive > 0) { r.revive--; r.hp = Math.round(r.maxHp * 0.5); sfx.shock(); sfx.win(); fx.ring(tv.set(0, 0.06, -1), '#7dff9a', 7, 0.8, true); for (const e of E.list) { e.push += e.boss ? 2 : 7; e.stun = 1.2; } for (const o of [...E.orbs]) E.killOrb(o); ui.toast('Zweite Chance!', '', '#7dff9a', 1.8); }
       if (r.hp <= 0) { r.hp = 0; over('hp'); }
     };
-    G.breach = function (e) { if (pets.block(e)) return; const p = e.m.position.clone(), boss = e.boss; E.kill(e); fx.shards(p.setZ(p.z - 0.4), e.t.col, 18, { x: e.t.w, y: e.t.h }, 3, 0.07); if (!e.t.dmg) return; const d = Math.round(e.t.dmg * BW.dmgMul(G.world, G.wave)); ui.toast(`−${d} HP`, '', '#ff5a2e', 0.8); if (boss) { G.run.revive = 0; G.run.shield = 0; } G.hurtPlayer(boss ? 1e9 : d); };
+    G.breach = function (e) { if (pets.block(e)) return; const p = e.m.position.clone(), boss = e.boss, stay = e.t.dmg && !boss; if (stay) { e.push = 24; e.stun = 1.5; e.cd = 1.4; e.dive = 0; e.grow = 0.4; } else E.kill(e); fx.shards(p.setZ(p.z - 0.4), e.t.col, 18, { x: e.t.w, y: e.t.h }, 3, 0.07); if (!e.t.dmg) return; const d = Math.round(e.t.dmg * BW.dmgMul(G.world, G.wave)); ui.toast(`−${d} HP`, '', '#ff5a2e', 0.8); if (boss) { G.run.revive = 0; G.run.shield = 0; } G.hurtPlayer(boss ? 1e9 : d); };
     let hurtK = 0;
     function takeBonus() {
       bonus.visible = false; bonusCd = 15 + Math.random() * 8; fx.ring(bonus.position, '#ffc62e', 1.3, 0.5); fx.shards(bonus.position, '#ffc62e', 20, { x: 0.2, y: 0.5 }, 5, 0.07); sfx.buy(); G.buzz('r', 0.8, 120);
@@ -2415,7 +2420,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     let queue = [], gapT = 0, endT = 0, hintT = 0, label = null;
     G.left = () => queue.length + E.list.length; G.boss = () => G.wave > BW.WAVES;
     G.maxHp = () => Math.round((100 + sv('hp')) * (1 + cv('hp')));
-    function cleanup(keepToast) { E.clear(); for (const b of [...G.balls]) drop(b); bag = []; G.fever = 0; bonus.visible = false; queue = []; later = []; fx.cash(); G.fly = 0; multi = soft = 0; if (!keepToast) ui.clearToast(); }
+    function cleanup(keepToast) { E.clear(); for (const b of [...G.balls]) drop(b); for (const q of lying) scene.remove(q); lying.length = 0; ballT = 0; bag = []; G.fever = 0; bonus.visible = false; queue = []; later = []; fx.cash(); G.fly = 0; multi = soft = 0; if (!keepToast) ui.clearToast(); }
     function setTheme(w) { room.theme(BW.world(w).theme, door.k < 0.01 && !G.noDoor, Math.min(20, 13 + Math.floor((w % 10) * 0.7))); fx.dustCol(BW.look(BW.world(w).theme).floor); }
     const song = () => G.boss() ? (G.world % 2 ? 'suse' : 'melodic') : BW.world(G.world).songs[G.wave > 3 ? 1 : 0];
     // Gegner einer Welle: Tabelle aus config.js, bunt gemischt. Spätere Welten schicken mehr, ab Welle 4 kommt ein Anführer mit Krone
@@ -2436,7 +2441,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     G.start = function (w = C.world) {
       w = clamp(w, 0, C.open); cleanup(); C.world = w; C.rounds++; G.world = w; G.wave = 1; const hp = G.maxHp(), sh = sv('schild');
       G.run = { world: w, hp, maxHp: hp, shield: sh, maxShield: sh, calm: 0, net: st('netz'), revive: st('rettung'), impacts: 0, rain: 0, lost: 0, bubble: 0, quest: C.quests[w] ? null : BW.quest(w), q: 0, star: 0, gold: 0, xp: 0, levels: 0, hits: 0, kills: 0, smash: 0, crits: 0, bestCombo: 0, topKmh: 0, topDmg: 0, reached: 1, t: 0, level0: C.level, xp0: C.xp };
-      G.setRacket(); bag = Array(1 + st('ball') + cv('ball')).fill('normal'); G.slowAll = 1 - cv('schnecke'); pets.reset(); handT = 0; G.combo = 0; G.kmh = 0; bonusCd = 6; hintT = 0; machT = 3; ui.close(); G.state = 'wave'; G.resetSwing(); setTheme(w); G.gate = G.noDoor ? 0 : 1.9; G.light = 0; if (G.noDoor) door.set(1); else door.close();
+      G.setRacket(); bag = Array(BW.BALLS + st('ball') + cv('ball')).fill('normal'); G.slowAll = 1 - cv('schnecke'); pets.reset(); handT = 0; G.combo = 0; G.kmh = 0; bonusCd = 6; hintT = 0; machT = 3; ui.close(); G.state = 'wave'; G.resetSwing(); setTheme(w); G.gate = G.noDoor ? 0 : 1.9; G.light = 0; if (G.noDoor) door.set(1); else door.close();
       const B = BW.world(w); label = [`WELT ${w + 1}`, 'WELLE 1', B.name.toUpperCase()]; startWave(true); A.setMode('game');
     };
     function waveDone() {
@@ -2487,17 +2492,18 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       if (G.held) { /* Tor ist noch zu: Gegner und Uhr warten */ } else if (play) {
         G.fever = Math.max(0, G.fever - real); handT = Math.max(0, handT - real);
         // Zu lange Wellen: Irgendwann werden die Gegner ungeduldig und immer schneller
-        const h0 = G.rush; G.heatT += dt; G.rush = 1 + clamp((G.heatT - (G.boss() ? 160 : 120)) / 60, 0, 3); if (h0 === 1 && G.rush > 1) { ui.toast('Endspurt!', 'Die Gegner werden immer schneller', '#ff8a5c', 2); sfx.charge(); }
+        const h0 = G.rush; G.heatT += dt; G.rush = 1 + clamp((G.heatT - BW.RUSH[G.boss() ? 1 : 0]) / 35, 0, 4); if (h0 === 1 && G.rush > 1) { ui.toast('Endspurt!', 'Die Gegner werden immer schneller', '#ff8a5c', 2); sfx.charge(); }
         const r = G.run; r.t += real; r.hp = Math.min(r.maxHp, r.hp + sv('regen') * dt); if ((r.calm += dt) > 8 && r.shield < r.maxShield) { if (r.shield <= 0) sfx.shieldUp(); r.shield = Math.min(r.maxShield, r.shield + r.maxShield * dt / 2.5); }
         gapT -= dt; if (queue.length && (gapT <= 0 || (!E.list.length && gapT < 8 && G.time > 1 && (gapT -= dt * 3) <= 0))) { const s = queue.shift(), t = BW.ENEMIES[s.id], sp = t.boss ? 'boss' : s.elite ? 'elite' : A.spooky.includes(t.ai) ? t.ai : t.ai === 'brocken' ? 'mauer' : ''; if (sp) { sfx.spook(sp, (Math.random() - 0.5) * 1.2); G.buzz('l', 0.3, 300); if (sp === 'boss' || sp === 'elite') G.buzz('r', 0.5, 500); } E.spawn(s.id, { gold: s.gold, elite: !!s.elite, name: s.elite ? 'Anführer: ' + t.name : undefined, hpK: t.boss ? BW.BOSSHP : s.elite ? 3.2 : 1 }); gapT = s.gap; }
         // Ballmaschine
         if (st('maschine')) { const M = BW.machine(st('maschine'), sv('maschine')); machK = Math.max(0, machK - dt * 5); if ((machT -= dt) <= 0) { const L = E.list.filter(e => !e.ghost && !(e.core && e.open < 0.6)), e = L.sort((a, b) => b.z - a.z)[0]; if (e) { machT = M.t; machK = 1; const o = tv.set(0, 0.62, -0.3).applyMatrix4(mach.matrixWorld).clone(), v = E.aim(e, V(), o.distanceTo(e.m.position) / 26).sub(o).normalize(); mach.userData.a = Math.atan2(-v.x, -v.z); const b = mkBall('normal', o, v.multiplyScalar(26)); Object.assign(b, { temp: true, phase: 'out', g: 0, cool: 9, tgt: e, mul: G.base() * M.k, side: 'l', pierce: 0, through: 0 }); fx.ring(o, '#ffe14a', 0.25, 0.2); sfx.pop(); } else machT = 0.3; } mach.rotation.y += ((mach.userData.a || 0) - mach.rotation.y) * Math.min(1, dt * 12); mach.userData.barrel.position.z = machK * 0.08; }
         for (const q of [...later]) if ((q.t -= dt) <= 0) { later.splice(later.indexOf(q), 1); q.f(); } E.update(dt); if (G.state === 'wave') {
           for (const b of [...G.balls]) stepBall(b, dt);
-          for (const b of [...G.balls]) if (b.phase !== 'home' && b.cool <= 0 && G.state === 'wave') { const o = touches(SR, b.prev, b.p); if (o >= 0) hitBall(SR, b, o); }
+          for (const b of [...G.balls]) if (b.cool <= 0 && G.state === 'wave') { const o = touches(SR, b.prev, b.p); if (o >= 0) hitBall(SR, b, o); }
           if (G.state === 'wave') for (const o of E.orbs) if (!o.mine) { const S = touches(SR, o.prev, o.p) >= 0 ? SR : null; if (S) { o.mine = true; o.v.set(0, 0, -Math.max(16, S.vr.length() * 1.6)); o.m.material.color.set('#d8ec3c'); sfx.racket(0.8, true, 5); G.buzz(S.k, 1, 90); fx.ring(o.p, '#d8ec3c', 0.5); } }
           if (bonus.visible) { bonus.scale.setScalar(1 + 0.08 * Math.pow(1 - A.phase(), 3)); if ((bonusT -= dt) <= 0) { bonus.visible = false; bonusCd = 14; } } else if (st('scheibe') && (bonusCd -= dt) <= 0) { const s = Math.random() < 0.5 ? -1 : 1; bonus.position.set(s * (R.w / 2 - 0.17), 1.1 + Math.random(), -6 - Math.random() * 8); bonus.rotation.y = -s * Math.PI / 2; bonus.visible = true; bonusT = 11; }
           if (G.state === 'wave' && !queue.length && !E.list.length) { if ((endT += real) > (G.boss() ? 2.2 : 0.7)) { endT = 0; waveDone(); } } else endT = 0;
+          if (G.state === 'wave' && !G.ballsLeft()) { if ((ballT += real) > 1.1) over('ball'); }
           // Hilfe, wenn lange kein Ball im Spiel ist
           if (G.balls.length || !G.hasBall()) hintT = 0; else if ((hintT += real) > (G.run.hits < 3 ? 2.5 : 6) && !ui.busy()) { hintT = -4; ui.toast(BW.set.left ? 'Rechts hochwerfen' : 'Links hochwerfen', G.vr ? 'Taste halten, hochschwingen, loslassen. Dann schlagen!' : 'Leertaste wirft hoch, Klick schlägt', '#ffe14a', 2.2); }
         }
