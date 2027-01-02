@@ -206,19 +206,22 @@ BW.WAVES = 5;                                     // danach kommt der Endboss (W
 // Nach Welt 10 geht es mit Welt 11 weiter: dieselben Hallen in ihrer zweiten Fassung, aber viel stärker
 BW.world = w => { const n = BW.WORLDS.length, b = BW.WORLDS[w % n], r = Math.floor(w / n); return Object.assign({}, b, { n: w + 1, name: r ? `${b.name} ${['II', 'III', 'IV', 'V'][r - 1] || r + 1}` : b.name, theme: r % 2 ? b.dark : b.theme }); };
 // Wachstum: w = Welt ab 0, k = Welle 1 bis 5, 6 = Endboss
-BW.hpMul = (w, k) => 170 * Math.pow(26, Math.min(w, 3)) * Math.pow(20, Math.max(0, w - 3)) * Math.pow(1.6, k - 1);
-BW.coinMul = (w, k) => 2.3 * Math.pow(3, w) * (1 + 0.14 * (k - 1));
+BW.hpMul = (w, k) => 3.6 * Math.pow(34, Math.min(w, 3)) * Math.pow(20, Math.max(0, w - 3)) * Math.pow(1.9, k - 1);
+BW.coinMul = (w, k) => 1.2 * Math.pow(3, w) * (1 + 0.14 * (k - 1));
 BW.xpMul = (w, k) => Math.pow(1.75, w) * (1 + 0.08 * (k - 1));
-BW.dmgMul = (w, k) => 2.4 * Math.pow(1.36, w) * (1 + 0.06 * (k - 1));
+BW.dmgMul = (w, k) => 2.6 * Math.pow(1.36, w) * (1 + 0.06 * (k - 1));
 BW.spdMul = (w, k) => Math.min(1.35, 0.62 + 0.07 * Math.min(w, 9) + 0.02 * (k - 1));   // anfangs gemütlich: viele Ballwechsel auf große Entfernung
-BW.BOSSHP = 0.5;
-BW.RUSH = [45, 90];                                  // Sekunden, bis die Gegner einer Welle (oder der Endboss) immer schneller werden
-BW.HITGOLD = 0.6; BW.HITXP = 0.4; BW.HITMIN = 1;                   // Anteil von Gold und Erfahrung, den schon die Treffer bringen
-BW.BALLS = 3;                                       // Bälle je Runde ohne Skills und Karten
+BW.BOSSHP = 2.5;
+BW.CROWD = 8;                                     // so viele Gegner kommen je Eintrag in waves
+BW.FIELD = 7;                                       // höchstens so viele gleichzeitig in der Halle
+BW.RAMP = [0.4, 4];                                 // Leben der ersten und letzten Gegner einer Welle
+BW.RUSH = [20, 100, 2.5];                             // Sekunden, bis die Gegner immer schneller werden: Welle, Endboss, dazu je Gegner der Welle
+BW.KILLXP = 0.3;                                    // Erfahrung je Münzwert eines besiegten Gegners
+BW.BALLS = 1;                                       // Bälle je Runde ohne Skills und Karten
 BW.waveGold = (w, k) => Math.round((k > BW.WAVES ? 90 : 12 + 7 * k) * Math.pow(3, w));
 BW.waveXp = (w, k) => Math.round((k > BW.WAVES ? 40 : 4 + 3 * k) * Math.pow(1.75, w));
 // Erfahrung von Level l bis l + 1
-BW.needXp = l => Math.round(100 * Math.pow(l, 0.35) * Math.pow(1.37, l - 1));
+BW.needXp = l => Math.round(115 * Math.pow(l, 0.35) * Math.pow(1.37, l - 1));
 
 // ---------- Einstellungen und Spielstand (nur in diesem Browser) ----------
 const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return d; } };
@@ -427,7 +430,7 @@ BW.save = C => store('ballcremental-3', C);
     K('schwein', 'Sparschwein', 'schwein', '#ff9ac8', 1, v => `${v + 1}-faches Gold für jede geschaffte Welle`),
     K('perfekt', 'Perfektionist', 'scheibe', '#ff8a8a', 0.35, v => `+${pc(v)} Schaden bei perfekten Treffern`),
     K('schnecke', 'Schneckentempo', 'schnecke', '#a8e08a', 0.08, v => `Alle Gegner sind ${pc(v)} langsamer`),
-    K('regen', 'Goldregen', 'regen2', '#ffd21f', 1, v => `Jeder ${14 - v * 2}. Treffer lässt Gold regnen`),
+    K('regen', 'Goldregen', 'regen2', '#ffd21f', 1, v => `Jeder ${14 - v * 2}. besiegte Gegner lässt Gold regnen`),
     K('drache', 'Kleiner Drache', '', '#8ff0b8', 0.5, v => `Sitzt an der Seite und spuckt alle 6 Sekunden Feuer (${pc(v)} Schaden)`, { pet: 'p_drache' }),
     K('wolf', 'Wolf', '', '#b8c4dc', 1.6, v => `Erscheint alle 30 Sekunden hinten im Raum und beißt den hintersten Gegner (${pc(v)} Schaden)`, { pet: 'p_wolf' }),
     K('eule', 'Eiseule', '', '#bfe8ff', 1.2, v => `Friert alle 12 Sekunden den vordersten Gegner für ${n1(1 + v)} Sekunden ein`, { pet: 'p_eule' }),
@@ -2071,7 +2074,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
           // rechte Seite
           const X = 1222, WI = 458, n = ui.hover && ui.hover.node || view.sel && vis.includes(view.sel) && view.sel; g.fillStyle = INK; rr(g, X, 34, WI, 108, 26); g.fill(); coin(g, X + 62, 88, 38); I.fit(g, F(C.gold), X + 116, 112, 320, 70, { col: '#ffd21f', align: 'left' });
           I.card(g, X + 2, 168, WI - 6, 690);
-          if (!n) { pix(g, 'baum', X + WI / 2, 310, 190); g.fillStyle = INK; g.font = I.T(33); g.textAlign = 'left'; I.wrap(g, G.vr ? 'Zeig auf ein Symbol, um zu sehen, was es kann. Klick kauft eine Stufe.' : 'Zeig auf ein Symbol, um zu sehen, was es kann. Klick kauft eine Stufe.', X + 34, 470, 394, 43, 4); I.wrap(g, G.vr ? 'Verschieben: Taste halten und ziehen. Zoomen: Stick hoch und runter.' : 'Verschieben: gedrückt halten und ziehen. Zoomen: Mausrad.', X + 34, 656, 394, 43, 4); return; }
+          if (!n) { pix(g, 'baum', X + WI / 2, 310, 190); g.fillStyle = INK; g.font = I.T(33); g.textAlign = 'left'; I.wrap(g, G.vr ? 'Zeig auf ein Symbol, um zu sehen, was es kann. Klick kauft eine Stufe.' : 'Zeig auf ein Symbol, um zu sehen, was es kann. Klick kauft eine Stufe.', X + 34, 470, 394, 43, 4); I.wrap(g, G.vr ? 'Verschieben: linker Stick. Zoomen: rechter Stick. Kaufen: Zeigefinger.' : 'Verschieben: gedrückt halten und ziehen. Zoomen: Mausrad.', X + 34, 656, 394, 43, 4); return; }
           const l = BW.rank(C, n.id), why = BW.nodeBlock(C, n), c = BW.nodeCost(C, n); g.save(); rr(g, X + 6, 172, WI - 14, 150, 18); g.clip(); g.fillStyle = n.col; g.fillRect(X, 166, WI, 160); g.restore(); g.fillStyle = INK; rr(g, X + 24, 192, 110, 110, 18); g.fill(); pix(g, n.stat, X + 79, 247, 84); I.fit(g, n.name.toUpperCase(), X + 150, 244, 288, 38, { align: 'left' }); I.fit(g, `Stufe ${l} von ${n.max}`, X + 152, 290, 280, 32, { align: 'left', text: true });
           let y = 372; g.fillStyle = INK; g.font = I.T(31); g.textAlign = 'left'; y += I.wrap(g, n.about, X + 30, y, 400, 39, 5) * 39 + 26; const sec = (a, b, col) => { I.fit(g, a, X + 30, y, 390, 25, { align: 'left', col }); g.fillStyle = INK; g.font = I.T(33); g.textAlign = 'left'; y += 42 + I.wrap(g, b, X + 30, y + 40, 400, 39, 2) * 39 + 16; }; if (l) sec('JETZT', n.text(l), '#6a6e7e'); if (l < n.max) sec(l ? 'NÄCHSTE STUFE' : 'STUFE 1', n.text(l + 1), '#2c8f3a');
           if (why === 'max') I.fit(g, 'VOLL AUSGEBAUT', X + WI / 2, 826, 390, 38, { col: '#2c8f3a' }); else { g.globalAlpha = why ? 0.5 : 1; I.brush(g, X + 34, 772, WI - 68, 70, 1); coin(g, X + 104, 807, 25); I.fit(g, F(c), X + WI / 2 + 26, 823, 250, 42, { col: '#fff' }); g.globalAlpha = 1; }
@@ -2128,8 +2131,8 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     // Sticks: links verschieben, rechts zoomen
     ui.stick = function (dx, dy, z, dt) { if (ui.screen !== 'tree') return; if (z) ui.zoom(Math.exp(z * dt * 1.9)); if (dx || dy) { view.to = null; view.x += dx * dt * 900 / view.s; view.y += dy * dt * 900 / view.s; keepIn(); place(); } };
     const inArea = p => p[0] > AX && p[0] < AX + AW && p[1] > AY && p[1] < AY + AH;
-    // Drücken und Loslassen: Im Skilltree zählt erst das Loslassen als Klick, dazwischen wird verschoben
-    ui.press = function () { if (ui.screen === 'tree' && ui.at && inArea(ui.at) && !(ui.hover && !ui.hover.node)) { drag = { x: ui.at[0], y: ui.at[1], vx: view.x, vy: view.y, hot: ui.hover, go: false }; return; } ui.click(); };
+    // In VR ist jedes Drücken ein Klick, verschoben wird dort nur mit dem Stick. Mit der Maus zählt im Skilltree erst das Loslassen, dazwischen wird verschoben
+    ui.press = function () { if (!G.vr && ui.screen === 'tree' && ui.at && inArea(ui.at) && !(ui.hover && !ui.hover.node)) { drag = { x: ui.at[0], y: ui.at[1], vx: view.x, vy: view.y, hot: ui.hover, go: false }; return; } ui.click(); };
     ui.release = function () { const d = drag; drag = null; if (d && !d.go && d.hot && ui.screen === 'tree') { ui.hover = d.hot; ui.click(); } };
     function draw() { const g = panel.g; g.clearRect(0, 0, W, H); g.drawImage(I.paper(W, H), 0, 0); paint(g); for (const i of items) i.draw(g, i === ui.hover); panel.t.needsUpdate = true; }
     ui.open = function (name, arg) { const same = ui.screen === name; ui.screen = name; ui.arg = arg; items = []; ui.hover = null; noteT = 0; screens[name](arg); panel.m.visible = true; msg.m.visible = false; if (!same) pop = 0; draw(); };
@@ -2141,7 +2144,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     // Zeiger (Laser oder Maus) auswerten; gibt Entfernung oder null zurück
     ui.point = function (o, d) {
       if (!ui.screen) return null; ray.set(o, d); const h = ray.intersectObject(panel.m)[0]; let n = null;
-      ui.at = null; if (h) { const x = h.uv.x * W, y = (1 - h.uv.y) * H; ui.at = [x, y]; if (drag) { if (!drag.go && Math.hypot(x - drag.x, y - drag.y) > (G.vr ? 26 : 12)) { drag.go = true; view.to = null; } if (drag.go) { view.x = drag.vx - (x - drag.x) / view.s; view.y = drag.vy - (y - drag.y) / view.s; keepIn(); place(); } return h.distance; } n = items.find(i => x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h && !i.off) || null; }
+      ui.at = null; if (h) { const x = h.uv.x * W, y = (1 - h.uv.y) * H; ui.at = [x, y]; if (drag) { if (!drag.go && Math.hypot(x - drag.x, y - drag.y) > (G.vr ? 26 : 12)) { drag.go = true; view.to = null; } if (drag.go) { view.x = drag.vx - (x - drag.x) / view.s; view.y = drag.vy - (y - drag.y) / view.s; keepIn(); place(); } return h.distance; } n = items.find(i => x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h && !i.off) || null; if (!n && ui.screen === 'tree' && inArea(ui.at)) { let m = Math.max(40, NS * view.s * 1.5); for (const i of items) if (i.node && !i.off) { const q = Math.hypot(x - i.x - i.w / 2, y - i.y - i.h / 2); if (q < m) { m = q; n = i; } } } }   // knapp daneben zählt auch
       if (n !== ui.hover && !drag) { ui.hover = n; if (n && n.node) view.sel = n.node; if (n) { BW.audio.sfx.ui(); G.buzz('r', 0.15, 12); } draw(); } return h ? h.distance : null;
     };
     ui.click = () => { const h = ui.hover; if (h && h.fn) { G.buzz('r', 0.5, 30); BW.audio.sfx.ui(); h.fn(); return true; } return false; };
@@ -2330,7 +2333,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       // Zielhilfe: dreht den Schlag zum passenden Gegner, im Flug lenkt home() weiter
       b.tgt = null; if (dir.z < -0.15) { const A0 = aid0(), f1 = G.vr ? 1 : 1.25, best = b.tgt = pickTarget(b.p, dir, A0.cone * f1); if (best) { E.aim(best, aim).sub(b.p); const t = aim.length() / sp; E.aim(best, aim, t).sub(b.p); aim.normalize(); dir.lerp(aim, Math.min(0.97, A0.pull * f1)).normalize(); b.v.copy(dir).multiplyScalar(sp); b.v.y += Math.min(sp * 0.12, 0.5 * b.g * t); } else b.v.copy(dir).multiplyScalar(sp); } else b.v.copy(dir).multiplyScalar(sp);
       if (!tap) G.combo++; else if (++soft % 3 === 0) ui.toast('Zieh durch!', 'Schneller Schwung, schneller Ball, mehr Schaden', '#ffe14a', 1.5);
-      if (!tap) { soft = 0; if (smash) r.smash++; r.bestCombo = Math.max(r.bestCombo, G.combo); if (G.combo % 15 === 0) { G.fever = 8; sfx.charge(); G.buzz(S.o, 0.8, 160); fx.ring(b.p, '#ff5a2e', 1, 0.5); ui.combo(G.combo, 'FIEBER!', '50 % MEHR SCHADEN', '#ff7a2e'); } else if (G.combo % 10 === 0) { const c = Math.max(1, Math.round(Math.min(40, G.combo) * 0.2 * BW.coinMul(G.world, G.wave) * yields())); ui.combo(G.combo, '', `+${BW.fmt(c)} GOLD`); G.pay(c, tv.set(0, 2.1, -5)); } else if (G.combo >= 5) ui.combo(G.combo); }
+      if (!tap) { soft = 0; if (smash) r.smash++; r.bestCombo = Math.max(r.bestCombo, G.combo); if (G.combo % 15 === 0) { G.fever = 8; sfx.charge(); G.buzz(S.o, 0.8, 160); fx.ring(b.p, '#ff5a2e', 1, 0.5); ui.combo(G.combo, 'FIEBER!', '50 % MEHR SCHADEN', '#ff7a2e'); } else if (G.combo >= 5) ui.combo(G.combo); }
       const kmh = Math.round(sp * 3.6); G.kmh = kmh; r.topKmh = Math.max(r.topKmh, kmh); b.smash = smash; b.perfect = perfect;
       b.phase = dir.z < 0 ? 'out' : 'weak'; b.weak = false; b.cool = 0.16; b.age = 0; b.rest = 0; b.bank = false; b.hits = null; b.side = S.k; b.pierce = st('durch'); b.through = 0; b.shot = false;
       b.mul = G.base() * (1 + chain(b) * sv('prall')) * (1 + 0.04 * Math.min(25, G.combo - 1)) * (perfect ? 1.5 + cv('perfekt') : 1) * (beat ? 1.25 : 1) * (smash ? 1.3 + sv('wucht') : 1) * (G.fever > 0 ? 1.5 : 1); b.tag = perfect && beat ? 'PERFEKT IM TAKT' : perfect ? 'PERFEKT' : smash ? 'WUCHT' : beat ? 'IM TAKT' : '';
@@ -2350,9 +2353,6 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       const pw = clamp(d / (e.max * 0.8), 0, 1), pan = e.x / 2.5, dist = -e.z, blk = zone === 'block'; if (blk) sfx.block(pan); else sfx.impact(clamp(sp / 34, 0.1, 1), pan, dist, e.t.mat); e.smashed = b.smash && !weak; e.crit = crit; if (crit) { sfx.crit(pan); fx.ring(b.p, '#ff4fa8', 1.1, 0.35); fx.shards(b.p, '#ff8ad0', 12, { x: 0.15, y: 0.15 }, 6, 0.06); G.buzz(b.side || 'r', 1, 90, 50); G.stop = Math.max(G.stop, 0.05); }
       G.buzz(b.side || 'r', clamp(0.18 + pw * 0.55, 0, 1), 25 + pw * 50); e.push += blk ? 0.05 : Math.min(e.boss ? 0.12 : 1.5, 0.15 + pw * 0.9) * (weak ? 0.4 : 1); e.wv += (e.m.position.y - b.p.y > 0 ? 1 : -1) * (3 + pw * 7); e.wx += clamp((b.p.x - e.x) * -0.8, -0.5, 0.5); e.flash = blk ? 0.25 : 1;
       fx.ring(b.p, blk ? '#c3c9cc' : BW.BALLCOL, 0.4 + pw * 0.8); fx.shards(b.p, e.t.col, blk ? 2 : 5 + Math.round(pw * 9), { x: 0.25, y: 0.25 }, 3 + pw * 3, 0.06); if (sp > 24 && !weak && !blk) G.stop = Math.max(G.stop, 0.035);
-      // Jeder Treffer bringt schon etwas Gold und Erfahrung, je nachdem wie viel Leben er kostet
-      if (!blk && e.t.coin > 2) { const q = Math.min(1, d / e.max) * e.t.coin; G.pay(Math.max(1, Math.round((BW.HITMIN + q * BW.HITGOLD) * BW.coinMul(G.world, G.wave) * yields())), b.p, 2); G.gainXp((BW.HITMIN * 0.4 + q * BW.HITXP) * BW.xpMul(G.world, G.wave)); }
-      if (!blk && !b.temp && C.cards.regen && ++r.rain % (14 - cv('regen') * 2) === 0) { G.pay(Math.max(1, Math.round(3 * BW.coinMul(G.world, G.wave) * yields())), tv.set(e.x, 3.1, e.z), 8); sfx.spill(); ui.combo(G.combo, '', 'GOLDREGEN', '#ffd21f'); }
       const p = b.p.clone(); G.hurtEnemy(e, d, { tag, pos: p, color: crit ? '#ff4fa8' : undefined, crit });
       // Blitzeinschlag aus dem Skilltree: jeder soundsovielte Aufprall
       if (!weak && !blk && !b.temp && st('blitz') && ++r.impacts % BW.boltN(st('blitz')) === 0) { const k = st('blitz'), L = near(p, 6.5, null, 1 + Math.ceil(k / 2)); if (L.length) { sfx.bolt(pan); for (const o of L) { const q = o.m.position.clone(); fx.bolt(tv.set(q.x + (Math.random() - 0.5) * 0.8, R.h, q.z - 0.3), q); fx.ring(q, '#ffe14a', 0.9, 0.3); o.flash = 1; G.hurtEnemy(o, d * (0.38 + sv('blitz')) / (crit ? 2 + sv('kritmul') : 1), { color: '#ffe14a', pos: q }); } } }
@@ -2392,7 +2392,8 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       r.levels += n; r.hp = Math.min(r.maxHp, r.hp + r.maxHp * 0.25); G.lvlT = 1.6; C.racket = C.level; G.setRacket(); G.resetSwing(); sfx.levelUp(); sfx.gear(def.gear, 1); ui.toast(`Level ${C.level}!`, `Neuer Schläger: ${def.name}`, '#ffe14a', 2.4); if (!ui.screen) { fx.ring(tv.setFromMatrixPosition(SR.cur.m), '#ffe14a', 0.7, 0.5); fx.shards(tv, '#ffe14a', 24, { x: 0.15, y: 0.15 }, 2.5, 0.02); } G.buzz('r', 0.8, 220); G.buzz('l', 0.8, 220, 120); fx.ring(tv.set(0, 0.06, -1.2), '#ffe14a', 4, 0.8, true); fx.shards(tv.set(0, 1.4, -2.4), '#ffe14a', 30, { x: 1.2, y: 0.5 }, 4, 0.05); BW.save(C);
     };
     function kill(e) {
-      const r = G.run, p = e.m.position.clone(), big = e.boss || e.ai === 'brocken' || e.elite; E.kill(e); r.kills++; C.kills++; gold(e, p); G.gainXp(e.t.coin * 0.55 * BW.xpMul(G.world, G.wave)); 
+      const r = G.run, p = e.m.position.clone(), big = e.boss || e.ai === 'brocken' || e.elite; E.kill(e); r.kills++; C.kills++; gold(e, p); G.gainXp(e.t.coin * BW.KILLXP * BW.xpMul(G.world, G.wave));   // Gold und Erfahrung gibt es nur fürs Besiegen
+      if (C.cards.regen && !e.boss && ++r.rain % (14 - cv('regen') * 2) === 0) { G.pay(Math.max(1, Math.round(12 * BW.coinMul(G.world, G.wave) * yields())), tv.set(e.x, 3.1, e.z), 8); sfx.spill(); ui.combo(G.combo, '', 'GOLDREGEN', '#ffd21f'); } 
       sfx.smash(e.x / 2.5, big, e.t.mat); fx.shards(p, e.t.col, big ? 70 : 26, { x: e.t.w, y: e.t.h }, big ? 7 : 5, big ? 0.17 : 0.11); fx.ring(p, e.t.col, Math.max(e.t.w, e.t.h) * 1.3, 0.4); G.stop = Math.max(G.stop, big ? 0.1 : 0.04); G.buzz('r', big ? 1 : 0.6, big ? 180 : 60, 30); if (big) G.buzz('l', 0.8, 180);
       if (st('vampir') && r.hp < r.maxHp) { const h = r.maxHp * sv('vampir'); r.hp = Math.min(r.maxHp, r.hp + h); fx.trail(p, '#ff4a5e', 0.2, 0.5); sfx.sip(); }
       if (e.ai === 'bomber') { sfx.smash(e.x / 2.5, true, 'metall'); blast(p, 2.6, e.max * 1.2, null, '#ff5a2e'); }
@@ -2425,16 +2426,17 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     const song = () => G.boss() ? (G.world % 2 ? 'suse' : 'melodic') : BW.world(G.world).songs[G.wave > 3 ? 1 : 0];
     // Gegner einer Welle: Tabelle aus config.js, bunt gemischt. Spätere Welten schicken mehr, ab Welle 4 kommt ein Anführer mit Krone
     function makeWave(w, k) {
-      const B = BW.world(w), D = BW.ENEMIES, boss = k > BW.WAVES, q = [], more = 1 + Math.min(0.3, w * 0.03), T = (boss ? B.guard : B.waves[k - 1]).map(([id, n]) => [id, Math.max(1, Math.round(n * (D[id].hp > 70 || id === 'schlange' ? 1 + (more - 1) * 0.5 : more)))]);
+      const B = BW.world(w), D = BW.ENEMIES, boss = k > BW.WAVES, q = [], more = 1 + Math.min(0.3, w * 0.03), T = (boss ? B.guard : B.waves[k - 1]).map(([id, n]) => [id, Math.max(1, Math.round(n * (boss ? 1 : D[id].hp > 70 || id === 'schlange' ? more * BW.CROWD * 0.5 : more * BW.CROWD)))]);
       const all = T.reduce((a, [, n]) => a + n, 0); T.forEach(([id, n], t) => { for (let i = 0; i < n; i++) q.push({ id, at: (i + 0.5 + Math.random() * 0.5) / n + (t ? 0.06 : 0) }); }); q.sort((a, b) => a.at - b.at);
       if (k >= 4 && !boss) { const L = T.filter(([id]) => D[id].hp > 22 && !['schlange', 'werfer'].includes(D[id].ai)), id = L[Math.floor(Math.random() * L.length)][0]; q.splice(Math.floor(q.length * 0.7), 0, { id, elite: 1 }); }
       if (k >= 3 && (boss || Math.random() < 0.6)) q.splice(Math.floor(q.length * 0.6), 0, { id: 'herz' });
-      for (const s of q) { const t = D[s.id]; s.gap = (0.9 + Math.min(3, t.hp / 26) * 1.15) * Math.max(0.55, 1.2 - 0.07 * k - 0.05 * Math.min(w, 6)) * (0.8 + Math.random() * 0.4) * (boss ? 5 : 1.7); if (!s.elite && s.id !== 'herz') s.gold = Math.random() < sv('glueck'); }
+      for (const s of q) { const t = D[s.id]; s.gap = (0.9 + Math.min(3, t.hp / 26) * 1.15) * Math.max(0.55, 1.2 - 0.07 * k - 0.05 * Math.min(w, 6)) * (0.8 + Math.random() * 0.4) * (boss ? 5 : 1.1); if (!s.elite && s.id !== 'herz') s.gold = Math.random() < sv('glueck'); }
+      if (!boss) q.forEach((s, i) => { s.hpK = BW.RAMP[0] * Math.pow(BW.RAMP[1] / BW.RAMP[0], i / Math.max(1, q.length - 1)); });   // die ersten einer Welle fallen schnell, die letzten sind die zähesten
       if (boss) q.unshift({ id: B.boss, gap: 9 }); return q;
     }
     function news() { for (const s of new Set(queue.map(q => q.id))) if (!C.seen[s] && BW.ENEMIES[s].text) { C.seen[s] = 1; ui.toast('Neu: ' + BW.ENEMIES[s].name, BW.ENEMIES[s].text, '#ffe14a', 2); } }
     function startWave(first) {
-      queue = makeWave(G.world, G.wave); gapT = first ? 0.5 : 2.2; endT = 0; G.rush = 1; G.heatT = 0; C.best[G.world] = Math.max(C.best[G.world] || 1, G.wave); G.run.reached = G.wave; G.run.bubble = cv('blase'); pets.wave(); const B = BW.world(G.world); A.play(song()); if (G.wave === BW.WAVES) A.prep(G.world % 2 ? 'suse' : 'melodic');
+      queue = makeWave(G.world, G.wave); gapT = first ? 0.5 : 2.2; endT = 0; G.patience = G.boss() ? BW.RUSH[1] : BW.RUSH[0] + queue.length * BW.RUSH[2]; G.rush = 1; G.heatT = 0; C.best[G.world] = Math.max(C.best[G.world] || 1, G.wave); G.run.reached = G.wave; G.run.bubble = cv('blase'); pets.wave(); const B = BW.world(G.world); A.play(song()); if (G.wave === BW.WAVES) A.prep(G.world % 2 ? 'suse' : 'melodic');
       if (G.boss()) { if (!first) sfx.wave(); ui.toast(BW.ENEMIES[B.boss].name, BW.ENEMIES[B.boss].tip, '#ff8a5c', 2.6); } else if (!first) { sfx.wave(); ui.toast(`Welle ${G.wave}`, G.wave === BW.WAVES ? 'Danach kommt der Endboss' : '', '#ffffff', 1.4); } news(); BW.save(C);
     }
     // Runde starten: in der gewählten Welt, immer bei Welle 1
@@ -2492,9 +2494,9 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
       if (G.held) { /* Tor ist noch zu: Gegner und Uhr warten */ } else if (play) {
         G.fever = Math.max(0, G.fever - real); handT = Math.max(0, handT - real);
         // Zu lange Wellen: Irgendwann werden die Gegner ungeduldig und immer schneller
-        const h0 = G.rush; G.heatT += dt; G.rush = 1 + clamp((G.heatT - BW.RUSH[G.boss() ? 1 : 0]) / 35, 0, 4); if (h0 === 1 && G.rush > 1) { ui.toast('Endspurt!', 'Die Gegner werden immer schneller', '#ff8a5c', 2); sfx.charge(); }
+        const h0 = G.rush; G.heatT += dt; G.rush = 1 + clamp((G.heatT - G.patience) / 35, 0, 4); if (h0 === 1 && G.rush > 1) { ui.toast('Endspurt!', 'Die Gegner werden immer schneller', '#ff8a5c', 2); sfx.charge(); }
         const r = G.run; r.t += real; r.hp = Math.min(r.maxHp, r.hp + sv('regen') * dt); if ((r.calm += dt) > 8 && r.shield < r.maxShield) { if (r.shield <= 0) sfx.shieldUp(); r.shield = Math.min(r.maxShield, r.shield + r.maxShield * dt / 2.5); }
-        gapT -= dt; if (queue.length && (gapT <= 0 || (!E.list.length && gapT < 8 && G.time > 1 && (gapT -= dt * 3) <= 0))) { const s = queue.shift(), t = BW.ENEMIES[s.id], sp = t.boss ? 'boss' : s.elite ? 'elite' : A.spooky.includes(t.ai) ? t.ai : t.ai === 'brocken' ? 'mauer' : ''; if (sp) { sfx.spook(sp, (Math.random() - 0.5) * 1.2); G.buzz('l', 0.3, 300); if (sp === 'boss' || sp === 'elite') G.buzz('r', 0.5, 500); } E.spawn(s.id, { gold: s.gold, elite: !!s.elite, name: s.elite ? 'Anführer: ' + t.name : undefined, hpK: t.boss ? BW.BOSSHP : s.elite ? 3.2 : 1 }); gapT = s.gap; }
+        gapT -= dt; if (queue.length && E.list.length < BW.FIELD && (gapT <= 0 || (!E.list.length && gapT < 8 && G.time > 1 && (gapT -= dt * 3) <= 0))) { const s = queue.shift(), t = BW.ENEMIES[s.id], sp = t.boss ? 'boss' : s.elite ? 'elite' : A.spooky.includes(t.ai) ? t.ai : t.ai === 'brocken' ? 'mauer' : ''; if (sp) { sfx.spook(sp, (Math.random() - 0.5) * 1.2); G.buzz('l', 0.3, 300); if (sp === 'boss' || sp === 'elite') G.buzz('r', 0.5, 500); } E.spawn(s.id, { gold: s.gold, elite: !!s.elite, name: s.elite ? 'Anführer: ' + t.name : undefined, hpK: t.boss ? BW.BOSSHP : (s.hpK || 1) * (s.elite ? 2.2 : 1) }); gapT = s.gap; }
         // Ballmaschine
         if (st('maschine')) { const M = BW.machine(st('maschine'), sv('maschine')); machK = Math.max(0, machK - dt * 5); if ((machT -= dt) <= 0) { const L = E.list.filter(e => !e.ghost && !(e.core && e.open < 0.6)), e = L.sort((a, b) => b.z - a.z)[0]; if (e) { machT = M.t; machK = 1; const o = tv.set(0, 0.62, -0.3).applyMatrix4(mach.matrixWorld).clone(), v = E.aim(e, V(), o.distanceTo(e.m.position) / 26).sub(o).normalize(); mach.userData.a = Math.atan2(-v.x, -v.z); const b = mkBall('normal', o, v.multiplyScalar(26)); Object.assign(b, { temp: true, phase: 'out', g: 0, cool: 9, tgt: e, mul: G.base() * M.k, side: 'l', pierce: 0, through: 0 }); fx.ring(o, '#ffe14a', 0.25, 0.2); sfx.pop(); } else machT = 0.3; } mach.rotation.y += ((mach.userData.a || 0) - mach.rotation.y) * Math.min(1, dt * 12); mach.userData.barrel.position.z = machK * 0.08; }
         for (const q of [...later]) if ((q.t -= dt) <= 0) { later.splice(later.indexOf(q), 1); q.f(); } E.update(dt); if (G.state === 'wave') {
@@ -2533,8 +2535,11 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     let session = null, frames = 0, pointer = 'r'; const v = new THREE.Vector3(), f = new THREE.Vector3(), q = new THREE.Quaternion(), hv = new THREE.Vector3();
     const hs = [0, 1].map(i => { const ray = xr.getController(i), grip = xr.getControllerGrip(i); rig.add(ray, grip); const h = { ray, grip, src: null, prev: [], last: new THREE.Vector3(), vel: new THREE.Vector3(), hist: [] }; ray.addEventListener('connected', e => { h.src = e.data; h.prev = []; }); ray.addEventListener('disconnected', () => { h.src = null; }); return h; });
     const by = r => { const want = (r === 'r') !== BW.set.left ? 'right' : 'left'; return hs.find(h => h.src && h.src.handedness === want); };   // 'r' = Schlägerhand, 'l' = Ballhand
-    const laser = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 1).translate(0, 0, -0.5), new THREE.MeshBasicMaterial({ color: '#0e0e12', fog: false, depthTest: false })); laser.renderOrder = 50; laser.visible = false; scene.add(laser);
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false, depthTest: false })); dot.renderOrder = 51; dot.visible = false; scene.add(dot);
+    // Zeiger: heller Strahl mit dunklem Rand, am Ende ein Zielring. Liegt immer über den Tafeln
+    const mat = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, fog: false, depthTest: false, depthWrite: false, transparent: true, opacity }), put = (g, m, ro, to) => { const q = new THREE.Mesh(g, m); q.renderOrder = ro; to.add(q); return q; };
+    const beam = w => new THREE.BoxGeometry(w, w, 1).translate(0, 0, -0.5), laser = new THREE.Group(), dot = new THREE.Group(); laser.visible = dot.visible = false; scene.add(laser, dot);
+    put(beam(0.013), mat('#0e0e12'), 150, laser); put(beam(0.0065), mat('#3df0ff'), 151, laser);
+    put(new THREE.RingGeometry(0.019, 0.044, 36), mat('#0e0e12'), 152, dot); put(new THREE.CircleGeometry(0.014, 20), mat('#0e0e12'), 152, dot); const ring = put(new THREE.RingGeometry(0.025, 0.038, 36), mat('#3df0ff'), 153, dot); put(new THREE.CircleGeometry(0.008, 20), mat('#ffffff'), 153, dot);
 
     // Vibration: Stärke 0..1, Dauer ms, optional verzögert für Doppelschläge
     G.buzz = function (hand, k, ms, wait) {
@@ -2565,7 +2570,7 @@ BW.TRACKS.stepup = { bpm: 107, pad: 0.5, loop: [0.000000, 71.775692], mp3: 'SUQz
     };
     function aim() {
       const h = G.ui.screen && (by(pointer) || hs.find(x => x.src)); laser.visible = dot.visible = !!h; if (!h) return;
-      v.setFromMatrixPosition(h.ray.matrixWorld); f.set(0, 0, -1).transformDirection(h.ray.matrixWorld); const d = G.ui.point(v, f); laser.position.copy(v); laser.quaternion.setFromRotationMatrix(h.ray.matrixWorld); laser.scale.z = d || 3; dot.visible = d != null; if (d) dot.position.copy(v).addScaledVector(f, d);
+      v.setFromMatrixPosition(h.ray.matrixWorld); f.set(0, 0, -1).transformDirection(h.ray.matrixWorld); const d = G.ui.point(v, f); laser.position.copy(v); laser.quaternion.setFromRotationMatrix(h.ray.matrixWorld); laser.scale.z = d || 3; dot.visible = d != null; if (d) { dot.position.copy(v).addScaledVector(f, d); G.ui.panel.getWorldQuaternion(dot.quaternion); dot.scale.setScalar(Math.max(0.7, d / 2) * (G.ui.hover ? 1.15 : 1)); ring.material.color.set(G.ui.hover ? '#ffe14a' : '#3df0ff'); }
     }
     return X;
   };
